@@ -1,8 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { initialCategories, initialProducts, initialSiteContent } from '../data/seedData';
+import {
+  initialCategories,
+  initialCategoryGroups,
+  initialProducts,
+  initialSiteContent,
+} from '../data/seedData';
 import type {
   BagItem,
   Category,
+  CategoryGroupItem,
   Customer,
   Order,
   OrderItem,
@@ -25,6 +31,7 @@ interface StoreContextValue {
   navigate: (to: string) => void;
   products: Product[];
   categories: Category[];
+  categoryGroups: CategoryGroupItem[];
   siteContent: SiteContent;
   loading: boolean;
   searchQuery: string;
@@ -72,6 +79,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   });
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroupItem[]>(initialCategoryGroups);
   const [siteContent, setSiteContent] = useState<SiteContent>(initialSiteContent);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -118,10 +126,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const data = (await res.json()) as {
           products: Product[];
           categories: Category[];
+          categoryGroups?: CategoryGroupItem[];
           siteContent: SiteContent;
         };
         setProducts(data.products);
         setCategories(data.categories);
+        if (Array.isArray(data.categoryGroups)) {
+          setCategoryGroups(data.categoryGroups);
+        }
         setSiteContent(data.siteContent);
       }
     } catch {
@@ -362,6 +374,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         navigate,
         products,
         categories,
+        categoryGroups,
         siteContent,
         loading,
         searchQuery,

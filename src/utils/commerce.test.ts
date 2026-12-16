@@ -143,6 +143,21 @@ test('filterAndSortProducts hides Hidden items on storefront and supports search
   const bySearch = filterAndSortProducts(sampleProducts, { query: 'jhumka' });
   assert.equal(bySearch.length, 1);
   assert.equal(bySearch[0].id, 'p1');
+  const byGroupSlug = filterAndSortProducts(
+    [
+      ...sampleProducts,
+      {
+        ...sampleProducts[0],
+        id: 'p4',
+        slug: 'wedding-platter',
+        name: 'Custom Wedding Keepsake Platter',
+        group: 'Wedding Keepsakes',
+      },
+    ],
+    { categorySlug: 'wedding-keepsakes' }
+  );
+  assert.equal(byGroupSlug.length, 1);
+  assert.equal(byGroupSlug[0].id, 'p4');
   const priceDesc = filterAndSortProducts(sampleProducts, { sortBy: 'price-desc' });
   assert.equal(priceDesc[0].id, 'p2');
 });

@@ -1,6 +1,7 @@
 import type {
   ActivityLog,
   Category,
+  CategoryGroupItem,
   ContactMessage,
   Customer,
   Order,
@@ -20,6 +21,27 @@ export const IMG_GALLERY_PACKAGING = '/images/gallery-packaging.svg';
 export const IMG_GALLERY_SCALE = '/images/gallery-scale.svg';
 export const IMG_GALLERY_CARE = '/images/gallery-care.svg';
 export const IMG_OFFER_BANNER = '/images/offer-festive-banner.svg';
+
+export const initialCategoryGroups: CategoryGroupItem[] = [
+  {
+    id: 'grp-finished',
+    name: 'Finished Products',
+    slug: 'finished-products',
+    subtitle: 'Jewellery · Coasters · Varmala Frames',
+    description:
+      'Ready-to-gift keepsakes, wedding floral preservation frames, and customized home decor.',
+    image: IMG_GEODE,
+  },
+  {
+    id: 'grp-raw',
+    name: 'Raw Materials',
+    slug: 'raw-materials',
+    subtitle: 'Epoxy Resin · Pigments · Silicone Molds',
+    description:
+      'Crystal-clear 2:1 casting resin, metallic foils, mica pigments, and flexible molds.',
+    image: IMG_RAW_KIT,
+  },
+];
 
 export const initialCategories: Category[] = [
   {

@@ -100,13 +100,12 @@ export function filterAndSortProducts(
     }
 
     if (categorySlug && categorySlug !== 'all') {
-      const matchesGroupSlug =
-        (categorySlug === 'finished-products' && product.group === 'Finished Products') ||
-        (categorySlug === 'raw-materials' && product.group === 'Raw Materials');
+      const normalizedGroupSlug = product.group.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const matchesGroupSlug = normalizedGroupSlug === categorySlug;
       const matchesCatSlug =
-        product.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, '-') === categorySlug ||
+        product.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === categorySlug ||
         product.categoryId === categorySlug ||
-        product.subCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-') === categorySlug;
+        product.subCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === categorySlug;
       if (!matchesGroupSlug && !matchesCatSlug) return false;
     }
 

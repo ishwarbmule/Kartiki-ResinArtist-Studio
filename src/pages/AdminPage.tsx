@@ -36,6 +36,7 @@ import type {
   ActivityLog,
   Category,
   CategoryGroup,
+  CategoryGroupItem,
   ContactMessage,
   EmailLog,
   Order,
@@ -79,6 +80,7 @@ export function AdminPage() {
     setAdminSession,
     products,
     categories,
+    categoryGroups,
     siteContent,
     refreshBootstrap,
     updateSiteContent,
@@ -123,7 +125,14 @@ export function AdminPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
 
-  // Open Categories State
+  // Category Group Management & Open Categories State
+  const [newGrpName, setNewGrpName] = useState('');
+  const [newGrpSubtitle, setNewGrpSubtitle] = useState('');
+  const [newGrpDesc, setNewGrpDesc] = useState('');
+  const [newGrpImage, setNewGrpImage] = useState('');
+  const [grpSaving, setGrpSaving] = useState(false);
+  const [editingGrp, setEditingGrp] = useState<CategoryGroupItem | null>(null);
+
   const [newCatName, setNewCatName] = useState('');
   const [newCatGroup, setNewCatGroup] = useState<CategoryGroup>('Finished Products');
   const [newCatDesc, setNewCatDesc] = useState('');
@@ -508,7 +517,10 @@ export function AdminPage() {
   });
 
   const existingGroups = Array.from(
-    new Set(['Finished Products', 'Raw Materials', ...categories.map((c) => c.group)])
+    new Set([
+      ...categoryGroups.map((g) => g.name),
+      ...categories.map((c) => c.group),
+    ])
   );
 
   // Handlers
@@ -585,6 +597,83 @@ export function AdminPage() {
       setCatUploading(false);
       e.target.value = '';
     }
+  };
+
+  const handleAddCategoryGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGrpName.trim()) return;
+    setGrpSaving(true);
+    try {
+      const res = await fetch('/api/category-groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: newGrpName.trim(),
+          subtitle: newGrpSubtitle.trim(),
+          description: newGrpDesc.trim(),
+          image: newGrpImage.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        showToast(data.error || 'Could not add category group');
+        return;
+      }
+      setNewGrpName('');
+      setNewGrpSubtitle('');
+      setNewGrpDesc('');
+      setNewGrpImage('');
+      await refreshBootstrap();
+      await loadAdminData();
+      showToast('Category group created');
+    } finally {
+      setGrpSaving(false);
+    }
+  };
+
+  const handleSaveCategoryGroupEdit = async () => {
+    if (!editingGrp) return;
+    setGrpSaving(true);
+    try {
+      const res = await fetch(`/api/category-groups/${editingGrp.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(editingGrp),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        showToast(data.error || 'Could not update category group');
+        return;
+      }
+      setEditingGrp(null);
+      await refreshBootstrap();
+      await loadAdminData();
+      showToast('Category group updated');
+    } finally {
+      setGrpSaving(false);
+    }
+  };
+
+  const handleDeleteCategoryGroup = async (grp: CategoryGroupItem) => {
+    if (!window.confirm(`Delete category group "${grp.name}"?`)) return;
+    const res = await fetch(`/api/category-groups/${grp.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showToast(data.error || 'Cannot delete category group');
+      return;
+    }
+    await refreshBootstrap();
+    await loadAdminData();
+    showToast(`Deleted group "${grp.name}"`);
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
@@ -1344,16 +1433,205 @@ export function AdminPage() {
               </div>
             )}
 
-            {/* OPEN CATEGORIES TAB */}
+            {/* CATEGORY GROUPS & OPEN CATEGORIES TAB */}
             {activeTab === 'categories' && (
               <div className="space-y-6">
+                {/* Category Group Management */}
+                <div className="rounded-2xl border border-[#ECE0E9] bg-white p-4 sm:p-6">
+                  <h2 className="font-display text-2xl font-bold text-[#241426]">
+                    Category Group Management ({categoryGroups.length})
+                  </h2>
+                  <p className="mt-1 text-xs text-[#6B576D]">
+                    Add, rename, or remove top-level collection groups (e.g., Finished Products, Raw
+                    Materials, Wedding Keepsakes). Groups appear on your Homepage collections & Shop
+                    filters.
+                  </p>
+
+                  <form
+                    onSubmit={handleAddCategoryGroup}
+                    className="mt-4 grid gap-3 rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-4 sm:grid-cols-2"
+                  >
+                    <div>
+                      <label className="block text-xs font-semibold text-[#241426]">
+                        Group Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newGrpName}
+                        onChange={(e) => setNewGrpName(e.target.value)}
+                        placeholder="e.g. Wedding Keepsakes, Gift Hampers"
+                        className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#241426]">
+                        Eyebrow Subtitle
+                      </label>
+                      <input
+                        type="text"
+                        value={newGrpSubtitle}
+                        onChange={(e) => setNewGrpSubtitle(e.target.value)}
+                        placeholder="e.g. Varmala · Anniversary · Bridal Frames"
+                        className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#241426]">
+                        Group Description
+                      </label>
+                      <input
+                        type="text"
+                        value={newGrpDesc}
+                        onChange={(e) => setNewGrpDesc(e.target.value)}
+                        placeholder="Curated resin keepsakes crafted for special occasions..."
+                        className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#241426]">
+                        Group Cover Image (Optional)
+                      </label>
+                      <div className="mt-1 flex gap-2">
+                        <input
+                          type="text"
+                          value={newGrpImage}
+                          onChange={(e) => setNewGrpImage(e.target.value)}
+                          placeholder="Image URL or upload"
+                          className="h-10 flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs"
+                        />
+                        <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-[#6A1B6D] bg-white px-3 text-xs font-semibold text-[#6A1B6D]">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{catUploading ? '...' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={catUploading}
+                            onChange={(e) => handleCategoryImageUpload(e, setNewGrpImage)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={grpSaving}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359] disabled:opacity-60"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>{grpSaving ? 'Adding...' : 'Add Category Group'}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="mt-4 divide-y divide-[#F2E9EF]">
+                    {categoryGroups.map((grp) => {
+                      const catCount = categories.filter((c) => c.group === grp.name).length;
+                      const prodCount = products.filter((p) => p.group === grp.name).length;
+
+                      return (
+                        <div
+                          key={grp.id}
+                          className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
+                        >
+                          {editingGrp?.id === grp.id ? (
+                            <div className="flex flex-1 flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={editingGrp.name}
+                                onChange={(e) =>
+                                  setEditingGrp({ ...editingGrp, name: e.target.value })
+                                }
+                                placeholder="Group name"
+                                className="h-9 rounded border border-[#D8C6D6] px-2.5 text-sm font-medium"
+                              />
+                              <input
+                                type="text"
+                                value={editingGrp.subtitle || ''}
+                                onChange={(e) =>
+                                  setEditingGrp({ ...editingGrp, subtitle: e.target.value })
+                                }
+                                placeholder="Subtitle"
+                                className="h-9 rounded border border-[#D8C6D6] px-2.5 text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={editingGrp.description}
+                                onChange={(e) =>
+                                  setEditingGrp({ ...editingGrp, description: e.target.value })
+                                }
+                                placeholder="Description"
+                                className="h-9 min-w-[180px] flex-1 rounded border border-[#D8C6D6] px-2.5 text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={grpSaving}
+                                onClick={handleSaveCategoryGroupEdit}
+                                className="rounded bg-[#6A1B6D] px-3 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingGrp(null)}
+                                className="rounded border border-[#D8C6D6] px-3 py-1.5 text-xs"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-3">
+                                {grp.image && (
+                                  <img
+                                    src={grp.image}
+                                    alt={grp.name}
+                                    className="h-11 w-14 shrink-0 rounded-lg border border-[#ECE0E9] object-cover"
+                                  />
+                                )}
+                                <div>
+                                  <p className="font-semibold text-[#241426]">
+                                    {grp.name}{' '}
+                                    <span className="ml-2 text-xs font-normal text-[#6B576D]">
+                                      · {catCount} categories · {prodCount} products
+                                    </span>
+                                  </p>
+                                  <p className="text-xs text-[#6B576D]">{grp.description}</p>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingGrp(grp)}
+                                  className="min-h-[38px] rounded border border-[#D8C6D6] px-3 text-xs font-medium hover:border-[#6A1B6D]"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCategoryGroup(grp)}
+                                  className="min-h-[38px] rounded border border-red-200 px-3 text-xs font-medium text-red-700 hover:bg-red-50"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Open Categories Creation */}
                 <div className="rounded-2xl border border-[#ECE0E9] bg-white p-4 sm:p-6">
                   <h2 className="font-display text-2xl font-bold text-[#241426]">
                     Add Open Category
                   </h2>
                   <p className="mt-1 text-xs text-[#6B576D]">
-                    Create any product category under an existing or custom group name. Thumbnails are
-                    saved in <code className="font-mono">kartiki-resinart/categories</code>.
+                    Create any product category under any managed Category Group above. Thumbnails
+                    are saved in <code className="font-mono">kartiki-resinart/categories</code>.
                   </p>
                   <form onSubmit={handleAddCategory} className="mt-4 grid gap-3 sm:grid-cols-2">
                     <div>
@@ -1371,22 +1649,20 @@ export function AdminPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#241426]">
-                        Category Group (Open) *
+                        Category Group *
                       </label>
                       <input
                         type="text"
                         list="admin-cat-groups"
                         value={newCatGroup}
                         onChange={(e) => setNewCatGroup(e.target.value)}
-                        placeholder="Type any group or pick one"
+                        placeholder="Pick a managed group or type new"
                         className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] px-3 text-sm"
                       />
                       <datalist id="admin-cat-groups">
                         {existingGroups.map((grp) => (
                           <option key={grp} value={grp} />
                         ))}
-                        <option value="Custom Gifting" />
-                        <option value="Workshops & Kits" />
                       </datalist>
                     </div>
                     <div>
@@ -2384,6 +2660,7 @@ export function AdminPage() {
         open={productModalOpen}
         product={editingProduct}
         categories={categories}
+        categoryGroups={categoryGroups}
         adminToken={adminToken}
         onClose={() => setProductModalOpen(false)}
         onSaved={async () => {

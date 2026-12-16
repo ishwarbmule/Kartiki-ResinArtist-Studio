@@ -12,13 +12,14 @@ import {
   IMG_RAW_KIT,
   IMG_WORKSHOP,
 } from '../../data/seedData';
-import type { Category, Product } from '../../types/store';
+import type { Category, CategoryGroupItem, Product } from '../../types/store';
 import { validateProductPayload } from '../../utils/commerce';
 
 interface AdminProductModalProps {
   open: boolean;
   product: Product | null;
   categories: Category[];
+  categoryGroups?: CategoryGroupItem[];
   adminToken: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -44,6 +45,7 @@ export function AdminProductModal({
   open,
   product,
   categories,
+  categoryGroups = [],
   adminToken,
   onClose,
   onSaved,
@@ -453,10 +455,12 @@ export function AdminProductModal({
                       className="h-9 flex-1 rounded border border-[#D8C6D6] bg-white px-2.5 text-xs"
                     />
                     <datalist id="quick-cat-groups">
-                      <option value="Finished Products" />
-                      <option value="Raw Materials" />
-                      <option value="Custom Gifting" />
-                      <option value="Workshops & Kits" />
+                      {(categoryGroups.length > 0
+                        ? categoryGroups.map((g) => g.name)
+                        : ['Finished Products', 'Raw Materials']
+                      ).map((grpName) => (
+                        <option key={grpName} value={grpName} />
+                      ))}
                     </datalist>
                     <button
                       type="button"

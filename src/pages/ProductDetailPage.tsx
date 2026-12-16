@@ -13,7 +13,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { ResilientImage } from '../components/ResilientImage';
-import { formatINR } from '../utils/commerce';
+import { formatINR, slugify } from '../utils/commerce';
 
 interface ProductDetailPageProps {
   slug: string;
@@ -128,12 +128,10 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
         </a>
         <span aria-hidden="true">/</span>
         <a
-          href={`/category/${product.group === 'Raw Materials' ? 'raw-materials' : 'finished-products'}`}
+          href={`/category/${slugify(product.group)}`}
           onClick={(e) => {
             e.preventDefault();
-            navigate(
-              `/category/${product.group === 'Raw Materials' ? 'raw-materials' : 'finished-products'}`
-            );
+            navigate(`/category/${slugify(product.group)}`);
           }}
           className="hover:text-[#6A1B6D]"
         >
@@ -144,14 +142,14 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
       </nav>
 
       {/* Main Split Gallery + Purchase Module */}
-      <div className="grid gap-10 lg:grid-cols-12">
-        {/* Left: Multi-Image Gallery (4-5 images + desktop zoom) */}
-        <div className="lg:col-span-7">
-          <div className="lg:sticky lg:top-24">
+      <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
+        {/* Left: Multi-Image Gallery (main image reduced by 20% for balanced viewing) */}
+        <div className="lg:col-span-6">
+          <div className="mx-auto w-[80%] lg:sticky lg:top-24">
             <div
               onMouseMove={handleMouseMove}
               onMouseLeave={() => setZoomOrigin(null)}
-              className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#ECE0E9] bg-white cursor-zoom-in"
+              className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#ECE0E9] bg-white cursor-zoom-in shadow-sm"
             >
               <ResilientImage
                 src={activeImage}
@@ -176,7 +174,7 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
             </div>
 
             {/* 3-5 Thumbnails */}
-            <div className="mt-4 grid grid-cols-5 gap-3">
+            <div className="mt-3.5 grid grid-cols-5 gap-2.5">
               {gallery.slice(0, 5).map((imgUrl, idx) => (
                 <button
                   key={`${imgUrl}-${idx}`}
@@ -201,7 +199,7 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
         </div>
 
         {/* Right: Contiguous Purchase & Specification Module */}
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-6">
           <div className="rounded-2xl border border-[#ECE0E9] bg-white p-6 sm:p-8">
             <p className="text-xs font-medium text-[#7A647C]">
               <span>{product.categoryName}</span>

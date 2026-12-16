@@ -1,5 +1,14 @@
 export type CategoryGroup = 'Finished Products' | 'Raw Materials' | string;
 
+export interface CategoryGroupItem {
+  id: string;
+  name: string;
+  slug: string;
+  subtitle?: string;
+  description: string;
+  image: string;
+}
+
 export type OrderStatus =
   | 'New'
   | 'Confirmed'

@@ -109,8 +109,8 @@ export function AdminOffersTab({
           Add Above-Hero Offer Banner
         </h2>
         <p className="mt-1 text-xs text-[#6B576D]">
-          Active offer banners stretch full width right above the homepage Hero section. Wide landscape
-          banners (approx. 1440×280 or 16:3) look sharpest.
+          Active offer banners display at full-width 16:9 right above the homepage Hero section. Use
+          16:9 landscape artwork (e.g., 1920×1080 or 1600×900) so the entire image shows without cropping.
         </p>
 
         <form onSubmit={handleAddBanner} className="mt-5 space-y-4">
@@ -179,11 +179,11 @@ export function AdminOffersTab({
           </div>
 
           {imageUrl && (
-            <div className="overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#FCF8FA]">
+            <div className="aspect-video w-full max-w-md overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#FCF8FA]">
               <img
                 src={imageUrl}
                 alt="Offer banner preview"
-                className="h-24 w-full object-cover sm:h-32"
+                className="h-full w-full object-cover"
               />
             </div>
           )}
@@ -209,7 +209,9 @@ export function AdminOffersTab({
               key={b.id}
               className="overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#FCF8FA]"
             >
-              <img src={b.imageUrl} alt={b.title} className="h-24 w-full object-cover sm:h-28" />
+              <div className="aspect-video w-full overflow-hidden bg-[#4A154B]">
+                <img src={b.imageUrl} alt={b.title} className="h-full w-full object-cover" />
+              </div>
               <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
                 <div>
                   <p className="font-semibold text-[#241426]">{b.title}</p>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
-import { filterAndSortProducts } from '../utils/commerce';
+import { filterAndSortProducts, slugify } from '../utils/commerce';
 
 interface ShopPageProps {
   initialCategorySlug?: string;
@@ -10,7 +10,7 @@ interface ShopPageProps {
 }
 
 export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: ShopPageProps) {
-  const { products, categories, navigate, searchQuery, setSearchQuery } = useStore();
+  const { products, categories, categoryGroups, navigate, searchQuery, setSearchQuery } = useStore();
 
   const [selectedGroup, setSelectedGroup] = useState<string>('All');
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(initialCategorySlug);
@@ -18,25 +18,30 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
   const [localQuery, setLocalQuery] = useState<string>(initialQuery || searchQuery);
   const [visibleLimit, setVisibleLimit] = useState<number>(20);
 
-  // Dynamically derive groups from active categories so custom open categories always show up
+  // Dynamically derive groups from managed categoryGroups + active categories
   const groupTabs = useMemo(() => {
-    const unique = new Set<string>(['Finished Products', 'Raw Materials']);
+    const unique = new Set<string>(categoryGroups.map((g) => g.name));
     categories.forEach((c) => {
       if (c.group && c.group.trim()) unique.add(c.group.trim());
     });
     return ['All', ...Array.from(unique)];
-  }, [categories]);
+  }, [categories, categoryGroups]);
+
+  const matchedGroupFromSlug = useMemo(() => {
+    if (!initialCategorySlug || initialCategorySlug === 'all') return undefined;
+    return categoryGroups.find(
+      (g) => g.slug === initialCategorySlug || slugify(g.name) === initialCategorySlug
+    );
+  }, [categoryGroups, initialCategorySlug]);
 
   useEffect(() => {
     setSelectedCategorySlug(initialCategorySlug);
-    if (initialCategorySlug === 'finished-products') {
-      setSelectedGroup('Finished Products');
-    } else if (initialCategorySlug === 'raw-materials') {
-      setSelectedGroup('Raw Materials');
+    if (matchedGroupFromSlug) {
+      setSelectedGroup(matchedGroupFromSlug.name);
     } else if (initialCategorySlug === 'all') {
       setSelectedGroup('All');
     }
-  }, [initialCategorySlug]);
+  }, [initialCategorySlug, matchedGroupFromSlug]);
 
   useEffect(() => {
     if (initialQuery) {
@@ -53,10 +58,7 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
   const filtered = filterAndSortProducts(products, {
     query: localQuery,
     group: selectedGroup,
-    categorySlug:
-      selectedCategorySlug === 'finished-products' || selectedCategorySlug === 'raw-materials'
-        ? 'all'
-        : selectedCategorySlug,
+    categorySlug: matchedGroupFromSlug ? 'all' : selectedCategorySlug,
     sortBy,
   });
 

@@ -18,10 +18,10 @@ import { LiveEditableImage, LiveEditableText } from '../components/LiveEditable'
 import { ProductCard } from '../components/ProductCard';
 import { ResilientImage } from '../components/ResilientImage';
 import type { InstagramPost } from '../types/store';
-import { filterAndSortProducts, sanitizeWhatsAppPhone } from '../utils/commerce';
+import { filterAndSortProducts, sanitizeWhatsAppPhone, slugify } from '../utils/commerce';
 
 export function HomePage() {
-  const { navigate, products, siteContent } = useStore();
+  const { navigate, products, categoryGroups, siteContent } = useStore();
   const [openFaqId, setOpenFaqId] = useState<string>(siteContent.faqs[0]?.id || '');
   const [activeOfferIdx, setActiveOfferIdx] = useState(0);
   const [activeReel, setActiveReel] = useState<InstagramPost | null>(null);
@@ -64,13 +64,13 @@ export function HomePage() {
                 navigate(currentOffer.linkUrl || '/shop');
               }
             }}
-            className="block w-full"
+            className="block aspect-video w-full"
           >
             <img
               src={currentOffer.imageUrl}
               alt={currentOffer.title || 'Special studio offer'}
               referrerPolicy="no-referrer"
-              className="block h-auto max-h-[240px] w-full object-cover sm:max-h-[300px] lg:max-h-[340px]"
+              className="block h-full w-full object-cover"
             />
           </a>
 
@@ -232,72 +232,82 @@ export function HomePage() {
           </button>
         </div>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
-          <a
-            href="/category/finished-products"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('/category/finished-products');
-            }}
-            className="group relative aspect-[16/10] overflow-hidden rounded-2xl border border-[#ECE0E9] bg-[#241426]"
-          >
-            <LiveEditableImage
-              field="finishedCategoryImage"
-              src={siteContent.finishedCategoryImage}
-              alt={siteContent.finishedCategoryTitle}
-              label="Finished Products Cover"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#241426]/85 via-[#241426]/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#E5CE8E]">
-                Jewellery · Coasters · Varmala Frames
-              </p>
-              <h3 className="mt-1 font-display text-3xl font-bold">
-                <LiveEditableText
-                  field="finishedCategoryTitle"
-                  value={siteContent.finishedCategoryTitle}
-                  label="Finished Category Title"
-                />
-              </h3>
-              <p className="mt-1.5 max-w-md text-sm text-white/85">
-                {siteContent.finishedCategoryDesc}
-              </p>
-            </div>
-          </a>
+        <div
+          className={`mt-8 grid gap-6 ${
+            categoryGroups.length >= 3 ? 'md:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2'
+          }`}
+        >
+          {categoryGroups.map((grp) => {
+            const grpSlug = grp.slug || slugify(grp.name);
+            const isFinished = grp.id === 'grp-finished' || grpSlug === 'finished-products';
+            const isRaw = grp.id === 'grp-raw' || grpSlug === 'raw-materials';
 
-          <a
-            href="/category/raw-materials"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('/category/raw-materials');
-            }}
-            className="group relative aspect-[16/10] overflow-hidden rounded-2xl border border-[#ECE0E9] bg-[#241426]"
-          >
-            <LiveEditableImage
-              field="rawCategoryImage"
-              src={siteContent.rawCategoryImage}
-              alt={siteContent.rawCategoryTitle}
-              label="Raw Materials Cover"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#241426]/85 via-[#241426]/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#E5CE8E]">
-                Epoxy Resin · Pigments · Silicone Molds
-              </p>
-              <h3 className="mt-1 font-display text-3xl font-bold">
-                <LiveEditableText
-                  field="rawCategoryTitle"
-                  value={siteContent.rawCategoryTitle}
-                  label="Raw Materials Title"
-                />
-              </h3>
-              <p className="mt-1.5 max-w-md text-sm text-white/85">
-                {siteContent.rawCategoryDesc}
-              </p>
-            </div>
-          </a>
+            return (
+              <a
+                key={grp.id}
+                href={`/category/${grpSlug}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/category/${grpSlug}`);
+                }}
+                className="group relative aspect-[16/10] overflow-hidden rounded-2xl border border-[#ECE0E9] bg-[#241426]"
+              >
+                {isFinished ? (
+                  <LiveEditableImage
+                    field="finishedCategoryImage"
+                    src={siteContent.finishedCategoryImage || grp.image}
+                    alt={siteContent.finishedCategoryTitle || grp.name}
+                    label="Finished Products Cover"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : isRaw ? (
+                  <LiveEditableImage
+                    field="rawCategoryImage"
+                    src={siteContent.rawCategoryImage || grp.image}
+                    alt={siteContent.rawCategoryTitle || grp.name}
+                    label="Raw Materials Cover"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <ResilientImage
+                    src={grp.image || siteContent.heroImage}
+                    alt={grp.name}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#241426]/85 via-[#241426]/35 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-8">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#E5CE8E]">
+                    {grp.subtitle || 'Handcrafted Studio Collection'}
+                  </p>
+                  <h3 className="mt-1 font-display text-3xl font-bold">
+                    {isFinished ? (
+                      <LiveEditableText
+                        field="finishedCategoryTitle"
+                        value={siteContent.finishedCategoryTitle || grp.name}
+                        label="Finished Category Title"
+                      />
+                    ) : isRaw ? (
+                      <LiveEditableText
+                        field="rawCategoryTitle"
+                        value={siteContent.rawCategoryTitle || grp.name}
+                        label="Raw Materials Title"
+                      />
+                    ) : (
+                      grp.name
+                    )}
+                  </h3>
+                  <p className="mt-1.5 max-w-md text-sm text-white/85">
+                    {isFinished
+                      ? siteContent.finishedCategoryDesc || grp.description
+                      : isRaw
+                        ? siteContent.rawCategoryDesc || grp.description
+                        : grp.description}
+                  </p>
+                </div>
+              </a>
+            );
+          })}
         </div>
       </section>
 

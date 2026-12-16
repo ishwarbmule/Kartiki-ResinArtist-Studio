@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import {
   initialActivityLog,
   initialCategories,
+  initialCategoryGroups,
   initialCustomers,
   initialMessages,
   initialOrders,
@@ -16,6 +17,7 @@ import {
 import type {
   ActivityLog,
   Category,
+  CategoryGroupItem,
   ContactMessage,
   Customer,
   EmailLog,
@@ -46,9 +48,13 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.resolve(__dirname, 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const BUNDLED_DATA_FILE = path.resolve(__dirname, 'data', 'store.json');
+const DATA_DIR = IS_VERCEL ? path.resolve('/tmp', 'kartiki-data') : path.resolve(__dirname, 'data');
 const DATA_FILE = path.resolve(DATA_DIR, 'store.json');
-const UPLOAD_DIR = path.resolve(__dirname, 'public', 'uploads');
+const UPLOAD_DIR = IS_VERCEL
+  ? path.resolve('/tmp', 'kartiki-uploads')
+  : path.resolve(__dirname, 'public', 'uploads');
 
 interface StoredCustomer extends Customer {
   passwordHash?: string;
@@ -65,6 +71,7 @@ interface PasswordResetRecord {
 interface StoreDatabase {
   products: Product[];
   categories: Category[];
+  categoryGroups: CategoryGroupItem[];
   orders: Order[];
   customers: StoredCustomer[];
   siteContent: SiteContent;
@@ -83,7 +90,11 @@ const ADMIN_EMAILS = new Set([
   'kartikiresinartist31@gmail.com',
 ]);
 const ADMIN_DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || 'ResinArt@2026';
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  (IS_VERCEL
+    ? crypto.createHash('sha256').update(`${__dirname}:${ADMIN_DEFAULT_PASSWORD}`).digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
 
 const CLOUDINARY_CLOUD_NAME = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
 const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY || '').trim();
@@ -93,8 +104,7 @@ const RESEND_FROM_EMAIL = (
   process.env.RESEND_FROM_EMAIL || 'Kartiki ResinArt Studio <onboarding@resend.dev>'
 ).trim();
 
-const activeAdminTokens = new Map<string, { email: string; expiresAt: number }>();
-const activeCustomerTokens = new Map<string, { customerId: string; email: string; expiresAt: number }>();
+const revokedTokens = new Set<string>();
 
 function hashSecret(secret: string, salt: string): string {
   return crypto.scryptSync(secret, salt, 64).toString('hex');
@@ -117,9 +127,14 @@ function ensureStorage(): void {
   if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
   if (!fs.existsSync(DATA_FILE)) {
+    if (IS_VERCEL && fs.existsSync(BUNDLED_DATA_FILE)) {
+      fs.copyFileSync(BUNDLED_DATA_FILE, DATA_FILE);
+      return;
+    }
     const seed: StoreDatabase = {
       products: initialProducts,
       categories: initialCategories,
+      categoryGroups: initialCategoryGroups,
       orders: initialOrders,
       customers: initialCustomers,
       siteContent: initialSiteContent,
@@ -139,6 +154,24 @@ function readDb(): StoreDatabase {
   const db = JSON.parse(raw) as StoreDatabase;
 
   let dirty = false;
+  if (!Array.isArray(db.categoryGroups) || db.categoryGroups.length === 0) {
+    db.categoryGroups = initialCategoryGroups.map((g) => ({ ...g }));
+    dirty = true;
+  }
+  for (const cat of db.categories || []) {
+    const grpName = cat.group?.trim();
+    if (grpName && !db.categoryGroups.some((g) => g.name.toLowerCase() === grpName.toLowerCase())) {
+      db.categoryGroups.push({
+        id: `grp-${slugify(grpName) || Date.now()}`,
+        name: grpName,
+        slug: slugify(grpName),
+        subtitle: 'Curated Studio Collection',
+        description: `Explore handcrafted creations and essentials under ${grpName}.`,
+        image: cat.image || db.siteContent.heroImage,
+      });
+      dirty = true;
+    }
+  }
   if (!Array.isArray(db.customers)) {
     db.customers = initialCustomers;
     dirty = true;
@@ -210,27 +243,51 @@ function appendActivity(db: StoreDatabase, action: string): void {
   db.activityLog = db.activityLog.slice(0, 40);
 }
 
+interface TokenPayload {
+  role: 'admin' | 'customer';
+  email: string;
+  customerId?: string;
+  exp: number;
+}
+
+function signToken(payload: TokenPayload): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifySignedToken(token: string): TokenPayload | null {
+  if (!token || revokedTokens.has(token)) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as TokenPayload;
+    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function issueAdminToken(email: string): string {
-  const token = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(`admin:${email}:${Date.now()}:${Math.random()}`)
-    .digest('hex');
-  activeAdminTokens.set(token, { email, expiresAt: Date.now() + 30 * 60 * 1000 });
-  return token;
+  return signToken({
+    role: 'admin',
+    email,
+    exp: Date.now() + 12 * 60 * 60 * 1000,
+  });
 }
 
 function verifyAdminToken(req: express.Request): string | null {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return null;
-  const session = activeAdminTokens.get(token);
-  if (!session) return null;
-  if (Date.now() > session.expiresAt) {
-    activeAdminTokens.delete(token);
-    return null;
-  }
-  session.expiresAt = Date.now() + 30 * 60 * 1000;
-  return session.email;
+  const payload = verifySignedToken(token);
+  if (!payload || payload.role !== 'admin') return null;
+  return payload.email;
 }
 
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction): void {
@@ -242,30 +299,20 @@ function requireAdmin(req: express.Request, res: express.Response, next: express
 }
 
 function issueCustomerToken(customerId: string, email: string): string {
-  const token = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(`cust:${customerId}:${Date.now()}:${Math.random()}`)
-    .digest('hex');
-  activeCustomerTokens.set(token, {
+  return signToken({
+    role: 'customer',
     customerId,
     email,
-    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
   });
-  return token;
 }
 
 function verifyCustomerToken(req: express.Request): { customerId: string; email: string } | null {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return null;
-  const session = activeCustomerTokens.get(token);
-  if (!session) return null;
-  if (Date.now() > session.expiresAt) {
-    activeCustomerTokens.delete(token);
-    return null;
-  }
-  session.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
-  return { customerId: session.customerId, email: session.email };
+  const payload = verifySignedToken(token);
+  if (!payload || payload.role !== 'customer' || !payload.customerId) return null;
+  return { customerId: payload.customerId, email: payload.email };
 }
 
 function requireCustomer(req: express.Request, res: express.Response, next: express.NextFunction): void {
@@ -332,7 +379,7 @@ async function sendStudioEmail(
   return logEntry;
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   ensureStorage();
   readDb();
 
@@ -349,6 +396,7 @@ async function startServer() {
     res.json({
       products: db.products,
       categories: db.categories,
+      categoryGroups: db.categoryGroups,
       siteContent: db.siteContent,
     });
   });
@@ -394,7 +442,7 @@ async function startServer() {
   app.post('/api/auth/logout', (req, res) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (token) activeAdminTokens.delete(token);
+    if (token) revokedTokens.add(token);
     res.json({ ok: true });
   });
 
@@ -561,7 +609,7 @@ async function startServer() {
   app.post('/api/customer/logout', (req, res) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (token) activeCustomerTokens.delete(token);
+    if (token) revokedTokens.add(token);
     res.json({ ok: true });
   });
 
@@ -850,8 +898,124 @@ async function startServer() {
   });
 
   // ==========================================
-  // CATEGORIES API (Open Custom Categories)
+  // CATEGORY GROUPS & OPEN CATEGORIES API
   // ==========================================
+  app.get('/api/category-groups', (_req, res) => {
+    const db = readDb();
+    res.json(db.categoryGroups);
+  });
+
+  app.post('/api/category-groups', requireAdmin, (req, res) => {
+    const db = readDb();
+    const { name, subtitle, description, image } = req.body as Partial<CategoryGroupItem>;
+    const cleanName = name?.trim();
+    if (!cleanName) {
+      res.status(400).json({ error: 'Category group name is required.' });
+      return;
+    }
+    if (db.categoryGroups.some((g) => g.name.toLowerCase() === cleanName.toLowerCase())) {
+      res.status(409).json({ error: `Category group "${cleanName}" already exists.` });
+      return;
+    }
+    const baseSlug = slugify(cleanName) || `group-${Date.now()}`;
+    const uniqueSlug = db.categoryGroups.some((g) => g.slug === baseSlug)
+      ? `${baseSlug}-${Date.now().toString().slice(-3)}`
+      : baseSlug;
+
+    const created: CategoryGroupItem = {
+      id: `grp-${Date.now()}`,
+      name: cleanName,
+      slug: uniqueSlug,
+      subtitle: subtitle?.trim() || 'Handcrafted Studio Collection',
+      description:
+        description?.trim() || `Explore handmade creations & supplies under ${cleanName}.`,
+      image: image?.trim() || db.siteContent.heroImage,
+    };
+    db.categoryGroups.push(created);
+    appendActivity(db, `Created category group: ${created.name}`);
+    writeDb(db);
+    res.status(201).json(created);
+  });
+
+  app.put('/api/category-groups/:id', requireAdmin, (req, res) => {
+    const db = readDb();
+    const idx = db.categoryGroups.findIndex((g) => g.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Category group not found.' });
+      return;
+    }
+    const current = db.categoryGroups[idx];
+    const nextName = req.body.name ? String(req.body.name).trim() : current.name;
+    if (!nextName) {
+      res.status(400).json({ error: 'Category group name cannot be empty.' });
+      return;
+    }
+    if (
+      db.categoryGroups.some(
+        (g) => g.id !== current.id && g.name.toLowerCase() === nextName.toLowerCase()
+      )
+    ) {
+      res.status(409).json({ error: `Category group "${nextName}" already exists.` });
+      return;
+    }
+    const nextSlug = req.body.name ? slugify(nextName) || current.slug : current.slug;
+    const updated: CategoryGroupItem = {
+      ...current,
+      name: nextName,
+      slug: nextSlug,
+      subtitle:
+        req.body.subtitle !== undefined ? String(req.body.subtitle).trim() : current.subtitle,
+      description:
+        req.body.description !== undefined
+          ? String(req.body.description).trim()
+          : current.description,
+      image: req.body.image ? String(req.body.image).trim() : current.image,
+    };
+    db.categoryGroups[idx] = updated;
+
+    if (current.name !== updated.name) {
+      db.categories = db.categories.map((c) =>
+        c.group === current.name ? { ...c, group: updated.name } : c
+      );
+      db.products = db.products.map((p) =>
+        p.group === current.name ? { ...p, group: updated.name } : p
+      );
+    }
+    if (updated.id === 'grp-finished') {
+      db.siteContent.finishedCategoryTitle = updated.name;
+      db.siteContent.finishedCategoryDesc = updated.description;
+      if (updated.image) db.siteContent.finishedCategoryImage = updated.image;
+    } else if (updated.id === 'grp-raw') {
+      db.siteContent.rawCategoryTitle = updated.name;
+      db.siteContent.rawCategoryDesc = updated.description;
+      if (updated.image) db.siteContent.rawCategoryImage = updated.image;
+    }
+
+    appendActivity(db, `Updated category group "${current.name}" → "${updated.name}"`);
+    writeDb(db);
+    res.json(updated);
+  });
+
+  app.delete('/api/category-groups/:id', requireAdmin, (req, res) => {
+    const db = readDb();
+    const target = db.categoryGroups.find((g) => g.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Category group not found.' });
+      return;
+    }
+    const assignedCategories = db.categories.filter((c) => c.group === target.name);
+    if (assignedCategories.length > 0) {
+      res.status(400).json({
+        error: `Cannot delete "${target.name}" while ${assignedCategories.length} category(s) belong to it. Reassign or delete those categories first.`,
+      });
+      return;
+    }
+    db.categoryGroups = db.categoryGroups.filter((g) => g.id !== req.params.id);
+    appendActivity(db, `Deleted category group: ${target.name}`);
+    writeDb(db);
+    res.json({ ok: true });
+  });
+
   app.get('/api/categories', (_req, res) => {
     const db = readDb();
     res.json(db.categories);
@@ -865,6 +1029,7 @@ async function startServer() {
       return;
     }
     const cleanName = name.trim();
+    const cleanGroup = group && group.trim() ? group.trim() : db.categoryGroups[0]?.name || 'Finished Products';
     const baseSlug = slugify(cleanName) || `cat-${Date.now()}`;
     const uniqueSlug = db.categories.some((c) => c.slug === baseSlug)
       ? `${baseSlug}-${Date.now().toString().slice(-3)}`
@@ -874,11 +1039,21 @@ async function startServer() {
       id: `cat-${Date.now()}`,
       name: cleanName,
       slug: uniqueSlug,
-      group: group && group.trim() ? group.trim() : 'Finished Products',
+      group: cleanGroup,
       description: description?.trim() || `Explore handmade ${cleanName.toLowerCase()} creations.`,
       image: image?.trim() || db.siteContent.heroImage,
     };
     db.categories.push(newCat);
+    if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
+      db.categoryGroups.push({
+        id: `grp-${Date.now()}`,
+        name: cleanGroup,
+        slug: slugify(cleanGroup) || `group-${Date.now()}`,
+        subtitle: 'Curated Studio Collection',
+        description: `Explore creations and supplies under ${cleanGroup}.`,
+        image: newCat.image,
+      });
+    }
     appendActivity(db, `Created category: ${newCat.name} (${newCat.group})`);
     writeDb(db);
     res.status(201).json(newCat);
@@ -892,14 +1067,25 @@ async function startServer() {
       return;
     }
     const oldName = db.categories[idx].name;
+    const cleanGroup = req.body.group ? String(req.body.group).trim() : db.categories[idx].group;
     const updated: Category = {
       ...db.categories[idx],
       ...req.body,
       name: req.body.name ? String(req.body.name).trim() : db.categories[idx].name,
-      group: req.body.group ? String(req.body.group).trim() : db.categories[idx].group,
+      group: cleanGroup,
       slug: req.body.name ? slugify(req.body.name) : db.categories[idx].slug,
     };
     db.categories[idx] = updated;
+    if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
+      db.categoryGroups.push({
+        id: `grp-${Date.now()}`,
+        name: cleanGroup,
+        slug: slugify(cleanGroup) || `group-${Date.now()}`,
+        subtitle: 'Curated Studio Collection',
+        description: `Explore creations and supplies under ${cleanGroup}.`,
+        image: updated.image || db.siteContent.heroImage,
+      });
+    }
     db.products = db.products.map((p) =>
       p.categoryId === updated.id
         ? { ...p, categoryName: updated.name, subCategory: updated.name, group: updated.group }
@@ -1429,7 +1615,14 @@ async function startServer() {
     );
   });
 
-  // Vite dev middleware or static production dist
+  return app;
+}
+
+export const app = createApiApp();
+export default app;
+
+async function startServer() {
+  // Vite dev middleware or static production dist (skipped on Vercel serverless)
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -1451,4 +1644,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!IS_VERCEL) {
+  startServer();
+}
