@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">
+  <rect width="800" height="600" fill="#FDF6F0"/>
+  <rect x="44" y="44" width="712" height="512" rx="16" fill="#FFFFFF" stroke="#E8D8E3" stroke-width="1.5"/>
+  <line x1="210" y1="150" x2="590" y2="150" stroke="#6A1B6D" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <line x1="210" y1="140" x2="210" y2="160" stroke="#6A1B6D" stroke-width="2"/>
+  <line x1="590" y1="140" x2="590" y2="160" stroke="#6A1B6D" stroke-width="2"/>
+  <rect x="210" y="180" width="380" height="200" rx="18" fill="#F7E4EF" fill-opacity="0.55" stroke="#C59B38" stroke-width="2"/>
+  <text x="400" y="275" text-anchor="middle" font-family="monospace" font-size="18" font-weight="600" fill="#6A1B6D">PRECISION HAND-POURED</text>
+  <text x="400" y="308" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5E4B60">Each piece cured &amp; inspected in Pune studio</text>
+  <text x="400" y="454" text-anchor="middle" font-family="Georgia, serif" font-size="24" font-weight="600" fill="#241426">Studio Scale &amp; Artisan Craftsmanship</text>
+  <text x="400" y="488" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5E4B60">Custom sizing and color palettes available on WhatsApp request</text>
+</svg>

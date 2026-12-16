@@ -1,0 +1,6 @@
+{
+  "name": "Kartiki ResinArt Studio",
+  "description": "Handcrafted epoxy resin art, preserved wedding florals, botanical jewellery, and resin raw materials studio in Pune with direct WhatsApp ordering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

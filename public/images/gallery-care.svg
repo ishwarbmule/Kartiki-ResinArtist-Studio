@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">
+  <rect width="800" height="600" fill="#FCF8FA"/>
+  <rect x="44" y="44" width="712" height="512" rx="16" fill="#FFFFFF" stroke="#E8D8E3" stroke-width="1.5"/>
+  <circle cx="400" cy="240" r="88" fill="#F7E4EF" stroke="#6A1B6D" stroke-width="2"/>
+  <path d="M400 178 C425 215, 445 238, 445 262 C445 287, 425 305, 400 305 C375 305, 355 287, 355 262 C355 238, 375 215, 400 178 Z" fill="#6A1B6D" fill-opacity="0.85"/>
+  <circle cx="386" cy="252" r="9" fill="#FFFFFF" fill-opacity="0.5"/>
+  <text x="400" y="388" text-anchor="middle" font-family="Georgia, serif" font-size="26" font-weight="600" fill="#241426">Resin Care &amp; Longevity Ritual</text>
+  <text x="400" y="428" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5E4B60">1. Wipe gently with soft microfiber cloth · 2. Keep away from direct oven heat</text>
+  <text x="400" y="456" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5E4B60">3. Avoid harsh alcohol sprays · 4. Store flat out of prolonged harsh sunlight</text>
+</svg>

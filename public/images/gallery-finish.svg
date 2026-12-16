@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="800" y2="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FCF8FA"/>
+      <stop offset="100%" stop-color="#F7E4EF"/>
+    </linearGradient>
+    <radialGradient id="resinGlow" cx="50%" cy="45%" r="45%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="65%" stop-color="#F7E4EF" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#6A1B6D" stop-opacity="0.18"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#bg1)"/>
+  <rect x="44" y="44" width="712" height="512" rx="16" fill="#FFFFFF" stroke="#E8D8E3" stroke-width="1.5"/>
+  <circle cx="400" cy="270" r="145" fill="url(#resinGlow)" stroke="#C59B38" stroke-width="3"/>
+  <circle cx="400" cy="270" r="128" fill="none" stroke="#6A1B6D" stroke-opacity="0.16" stroke-dasharray="6 6" stroke-width="1.5"/>
+  <path d="M350 265 C375 215, 425 215, 450 265 C425 315, 375 315, 350 265 Z" fill="#6A1B6D" fill-opacity="0.12" stroke="#6A1B6D" stroke-width="1.5"/>
+  <circle cx="400" cy="265" r="24" fill="#C59B38" fill-opacity="0.35"/>
+  <circle cx="378" cy="242" r="8" fill="#6A1B6D" fill-opacity="0.7"/>
+  <circle cx="426" cy="285" r="10" fill="#C59B38"/>
+  <text x="400" y="468" text-anchor="middle" font-family="Georgia, serif" font-size="24" font-weight="600" fill="#241426">Crystal-Clear 48-Hour Cured Finish</text>
+  <text x="400" y="502" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5E4B60">UV-stabilized non-yellowing epoxy · Hand-sanded mirror bevel</text>
+</svg>

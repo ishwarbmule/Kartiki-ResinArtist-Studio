@@ -1,0 +1,637 @@
+# SCOPE OF WORK (SOW)
+## Kartiki ResinArt Studio – E-Commerce Website
+
+| **Document Info** | |
+| :--- | :--- |
+| **Project Name** | Kartiki ResinArt Studio – E-Commerce Website |
+| **Client** | Kartiki (Owner, Kartiki ResinArt Studio) |
+| **Date** | December 16, 2026 |
+| **Version** | 1.0 |
+| **Linked Document** | PRD – KRA-PRD-2026-001 |
+
+---
+
+## 1. PROJECT OBJECTIVE
+
+Build a custom-coded e-commerce website for **Kartiki ResinArt Studio** that displays handmade resin art products and raw materials, allows customers to browse and select items, and places orders directly through WhatsApp. The website will have a simple Admin Panel for Kartiki to manage products, track orders, and update content without any coding knowledge.
+
+**Core Principle:** One-time build. No monthly subscription. No payment gateway. WhatsApp-based ordering.
+
+---
+
+## 2. WEBSITE STRUCTURE – ALL PAGES
+
+### 2.1 Page Inventory
+
+| # | Page Name | Type | Purpose |
+| :--- | :--- | :--- | :--- |
+| 1 | Homepage | Dynamic | Main landing page, showcases brand + featured items |
+| 2 | Shop / All Products | Dynamic | Full product listing with filters |
+| 3 | Product Detail Page | Dynamic | Individual product view with images + order button |
+| 4 | Category Page | Dynamic | Filtered view by category (Finished / Raw Materials) |
+| 5 | About Us | Static | Kartiki's story and studio info |
+| 6 | Contact Us | Static | Phone, email, WhatsApp, address |
+| 7 | Privacy Policy | Static | Data protection disclosure |
+| 8 | Refund & Return Policy | Static | Rules for damaged/returned items |
+| 9 | Terms & Conditions | Static | Usage rules |
+| 10 | Search Results | Dynamic | Results page when customer uses search bar |
+| 11 | Admin Login | Private | Entry point for Admin Panel |
+| 12 | Admin Dashboard | Private | Kartiki's control center |
+
+---
+
+## 3. PAGE-BY-PAGE DETAILED SCOPE
+
+### 3.1 HOMEPAGE
+
+| Section | What It Contains |
+| :--- | :--- |
+| **Header (Sticky)** | Logo + Brand Name "Kartiki ResinArt Studio" (top-left), Navigation Menu (Home, Shop, About, Contact), Search Bar, Mobile Hamburger Menu |
+| **Hero Banner** | One full-width image or 2-3 image slider. Editable headline text (e.g., "Handcrafted Resin Art"). One CTA button: "Shop Now" |
+| **Category Cards** | Two large clickable image cards: (1) "Finished Products" (2) "Raw Materials". Clicking takes user to respective category page |
+| **Featured Products** | Grid of 4-8 selected products. Each card shows: Image, Product Name, Price, "View" button |
+| **Why Choose Us / Trust Badges** | 3-4 small icons with text: "100% Handmade", "Safe Packaging", "WhatsApp Support", "Made with Love" |
+| **Instagram Feed** | Embedded strip showing latest 6 posts from Kartiki's Instagram account |
+| **FAQ Section** | Accordion-style collapsible questions (5-6 questions). Example: "Is resin food-safe?", "How long does delivery take?", "Do you take custom orders?" |
+| **Footer** | Quick links (Home, Shop, About, Contact), Policy links (Privacy, Refund, Terms), Social media icons (Instagram, WhatsApp, Facebook), Copyright text "© 2026 Kartiki ResinArt Studio" |
+
+### 3.2 SHOP / ALL PRODUCTS PAGE
+
+| Element | Specification |
+| :--- | :--- |
+| **Page Title** | "Our Collection" or "Shop All" |
+| **Filter Bar** | Dropdown: All / Finished Products / Raw Materials / Sub-categories (Coasters, Jewelry, Pigments, Molds, etc.) |
+| **Sort Options** | Price: Low to High, Price: High to Low, Newest First |
+| **Search Integration** | Results update based on header search bar input |
+| **Product Grid** | Each card shows: Product Image (1st image), Product Name, Price (₹), "View Details" button |
+| **Out-of-Stock Handling** | Card shows "Sold Out" badge. Button changes to "Notify Me" or is greyed out |
+| **Pagination / Load More** | If more than 20 products, show "Load More" button or auto-scroll loading |
+| **Empty State** | If no products match filter/search, show friendly message: "No products found. Try a different search." |
+
+### 3.3 PRODUCT DETAIL PAGE (Most Critical Page)
+
+| Element | Specification |
+| :--- | :--- |
+| **Breadcrumb** | Home > Category > Product Name |
+| **Image Gallery** | Main large image. Below it: 3-5 thumbnail images. Clicking thumbnail changes main image. Supports zoom on hover (desktop) / pinch-zoom (mobile) |
+| **Product Title** | Large bold text |
+| **Price** | Displayed clearly. If discounted, show original price struck-through + sale price |
+| **Description** | Rich text. Kartiki can write a story about the piece, features, what makes it special |
+| **Specifications Table** | Structured rows: Dimensions (L x W x H), Weight, Material Used, Color, Finish Type |
+| **Quantity Selector** | [-] [1] [+] buttons. Max quantity: 10 |
+| **Primary Button** | **"Order via WhatsApp"** – Large, green, full-width on mobile. Thumb-friendly (min 48px height) |
+| **Secondary Button** | "Share" icon – Copy link / Share to WhatsApp / Share to other apps |
+| **Shipping Note** | Small text below button: *"Shipping charges ₹50-₹150 approx. Final amount confirmed on WhatsApp."* |
+| **Care Instructions** | Small collapsible section: "How to care for your resin art" |
+| **Related Products** | "You May Also Like" – 3-4 products from same category shown below |
+
+### 3.4 CATEGORY PAGE
+
+| Element | Specification |
+| :--- | :--- |
+| **Category Banner** | Category name + short description (e.g., "Explore our handmade coasters, wall art, and jewelry") |
+| **Sub-category Tabs** | If applicable (e.g., under "Finished Products" show tabs: Coasters, Jewelry, Wall Art, Keychains) |
+| **Product Grid** | Same layout as Shop page but filtered to this category only |
+| **Sort/Filter** | Same sorting options available |
+
+### 3.5 ABOUT US PAGE
+
+| Element | Specification |
+| :--- | :--- |
+| **Page Title** | "Our Story" or "About Kartiki ResinArt Studio" |
+| **Artist Introduction** | Photo of Kartiki + paragraph about her journey into resin art |
+| **Studio Photos** | 2-3 images of workspace, creation process, finished pieces |
+| **Mission / Values** | Short text about what the brand stands for (handmade, eco-conscious, unique) |
+| **Social Links** | Instagram, YouTube (if any) |
+| **CTA** | "Browse Our Collection" button linking to Shop |
+
+### 3.6 CONTACT US PAGE
+
+| Element | Specification |
+| :--- | :--- |
+| **Phone Number** | Displayed + click-to-call on mobile |
+| **WhatsApp Button** | Direct "Chat with us" button opening WhatsApp |
+| **Email Address** | Displayed + click-to-mail |
+| **Physical Address** | If applicable (studio/pickup location) |
+| **Google Map** | Embedded map iframe (if physical location exists) |
+| **Contact Form** | Fields: Name, Phone Number, Message. Submit button. CAPTCHA to prevent spam. On submit → sends email to Kartiki |
+| **Social Media Links** | Instagram, Facebook icons |
+| **Business Hours** | Text: "Available Mon-Sat, 10 AM - 7 PM" (editable by admin) |
+
+### 3.7 LEGAL PAGES
+
+| Page | Content Scope |
+| :--- | :--- |
+| **Privacy Policy** | What data is collected (name, phone via order/WhatsApp), how it's used (order processing only), storage, user rights, no third-party sharing, DPDP Act 2023 compliance |
+| **Refund & Return Policy** | Damaged in transit → report within 48 hours with photos. Replacement or refund. No returns for "change of mind" on handmade/custom items. Return shipping borne by customer unless damage is seller's fault. Raw materials: unopened only, within 7 days. |
+| **Terms & Conditions** | Website usage rules. All designs are IP of Kartiki ResinArt Studio. No copying/reproducing. Prices subject to change. Order confirmation only after payment received. Dispute resolution in [City]. |
+
+### 3.8 SEARCH RESULTS PAGE
+
+| Element | Specification |
+| :--- | :--- |
+| **Trigger** | When user types in search bar and hits Enter |
+| **Results** | Same product grid layout. Shows matching products by name/description/category |
+| **No Results** | Friendly message + "Browse All Products" button |
+| **Search Logic** | Matches product name, category name, and description text |
+
+---
+
+## 4. WHATSAPP ORDERING SYSTEM – DETAILED SCOPE
+
+### 4.1 How It Works (Step by Step)
+
+| Step | Action |
+| :--- | :--- |
+| 1 | Customer browses products. Selects quantity on Product Detail Page. |
+| 2 | Customer clicks **"Order via WhatsApp"** button. |
+| 3 | Website compiles: Product Name(s), Quantity, Individual Price(s), Total Amount. |
+| 4 | Website generates a pre-filled WhatsApp message. |
+| 5 | Browser/App opens WhatsApp with Kartiki's business number. Message is ready in the text box. |
+| 6 | Customer reads the message and hits "Send". |
+| 7 | Simultaneously, website logs this order in Admin Panel as "New". |
+| 8 | Kartiki receives message on her phone. She replies with payment details (UPI QR / Bank details). |
+| 9 | Customer pays. Kartiki confirms and marks order as "Paid" in Admin Panel. |
+
+### 4.2 WhatsApp Message Format (Auto-Generated)
+
+```
+Hi Kartiki ResinArt Studio! 🎨
+
+I'd like to place an order:
+
+🛍️ Order Details:
+━━━━━━━━━━━━━━━━━━━━
+• 1x Blue Ocean Coaster – ₹500
+• 2x Floral Keychain – ₹600
+━━━━━━━━━━━━━━━━━━━━
+
+💰 Total: ₹1,100
+
+📦 Shipping: To be confirmed
+
+Please share payment details and delivery timeline.
+
+Thank you! 😊
+```
+
+### 4.3 Technical Method
+- Uses free `wa.me` URL scheme: `https://wa.me/91XXXXXXXXXX?text=<encoded_message>`
+- Works on Mobile (opens WhatsApp app) and Desktop (opens WhatsApp Web)
+- No paid API required. No Meta Business API needed.
+- If WhatsApp is not installed → Show popup with number + "Copy Message" button as fallback
+
+### 4.4 Multi-Product Support
+- If customer visits Product A, clicks "Order via WhatsApp" → message has 1 item
+- If a "Cart-like" session is maintained (optional): Customer can add multiple items, then click one final "Order All via WhatsApp" button → message lists all items
+
+### 4.5 Order Logging
+- Every time the WhatsApp button is clicked, a record is saved in Admin Panel
+- Record contains: Timestamp, Product(s), Quantity, Total Amount, Device Type (Mobile/Desktop)
+- This helps Kartiki track interest even if the customer doesn't complete the WhatsApp conversation
+
+---
+
+## 5. EMAIL FUNCTIONALITY SCOPE
+
+| Feature | Detail |
+| :--- | :--- |
+| **Admin Notification Email** | When a new order/lead is generated (WhatsApp button clicked), Kartiki receives an email: "New Order Request: [Product Name], Total: ₹[Amount]" |
+| **Customer Confirmation Email** | If customer's email is captured (optional field before WhatsApp redirect), they receive: "Thank you! We've received your order request. Check WhatsApp for next steps." |
+| **Contact Form Notification** | When someone fills the Contact Us form, Kartiki gets an email with the message |
+| **Email Service** | Free-tier SMTP (Zoho Mail / Brevo / Gmail SMTP). No paid email service needed. |
+| **Templates** | 2 simple HTML email templates designed: (1) Order Received (2) Thank You / Confirmation |
+
+---
+
+## 6. ADMIN PANEL – COMPLETE SCOPE
+
+### 6.1 Login & Security
+
+| Feature | Detail |
+| :--- | :--- |
+| Login URL | Private URL (e.g., kartikiresinart.com/admin) |
+| Credentials | Email + Password (set during setup) |
+| Password Reset | "Forgot Password" link → reset via email |
+| Session Timeout | Auto-logout after 30 minutes of inactivity |
+| Access | Single admin (Kartiki). Option to add 1 helper account later. |
+
+### 6.2 Dashboard (Home Screen)
+
+| Element | Detail |
+| :--- | :--- |
+| Welcome Message | "Hello Kartiki! 👋" |
+| Stats Cards | Total Products | Total Orders (This Month) | Pending Orders | Total Revenue (Estimated) |
+| Recent Orders | Last 5 orders with status badges |
+| Quick Action Buttons | "+ Add New Product" | "View All Orders" | "Edit Homepage" |
+
+### 6.3 Product Management
+
+#### Product List View
+| Column | Detail |
+| :--- | :--- |
+| Thumbnail | Small product image |
+| Product Name | Text |
+| Category | Which category it belongs to |
+| Price | ₹ amount |
+| Status | Active / Hidden / Out of Stock |
+| Actions | Edit ✏️ / Delete 🗑️ buttons |
+
+#### Add / Edit Product Form
+| Field | Type | Required |
+| :--- | :--- | :--- |
+| Product Name | Text input | Yes |
+| Category | Dropdown (select from existing or create new) | Yes |
+| Price (₹) | Number input | Yes |
+| Compare-at Price (₹) | Number input (for showing discount) | No |
+| Description | Rich text editor (bold, italic, bullet points) | Yes |
+| Dimensions | Text input (e.g., "4 inch x 4 inch x 0.5 inch") | No |
+| Weight | Text input (e.g., "120 grams") | No |
+| Material | Text input (e.g., "Epoxy resin, acrylic pigment") | No |
+| Images | Drag-and-drop upload zone. Max 5 images. Preview shown. | Yes (min 1) |
+| Stock Status | Toggle: In Stock / Out of Stock | Yes |
+| Featured | Checkbox: Show on Homepage Featured section | No |
+
+#### Category Manager
+| Action | Detail |
+| :--- | :--- |
+| View All | List of all categories and sub-categories |
+| Add New | Type name → Save. Appears in dropdown immediately. |
+| Edit | Rename existing category |
+| Delete | Remove category (products in it become "Uncategorized") |
+
+#### Bulk Actions
+| Action | Detail |
+| :--- | :--- |
+| Multi-select | Checkbox on each product row |
+| Bulk Delete | Delete selected products |
+| Bulk Hide/Show | Change status of multiple products at once |
+| Bulk Category Change | Move multiple products to a different category |
+
+### 6.4 Order Management
+
+#### Order List View
+| Column | Detail |
+| :--- | :--- |
+| Order ID | Auto-generated (e.g., KRA-0001) |
+| Date & Time | When WhatsApp button was clicked |
+| Items | Product name(s) + quantity |
+| Total Amount | ₹ |
+| Status | Badge: New / Confirmed / Paid / Shipped / Delivered / Cancelled |
+| Actions | View 👁️ / Change Status / Delete |
+
+#### Order Detail View (Click to Expand)
+| Element | Detail |
+| :--- | :--- |
+| Full Item Breakdown | Each product with qty and price |
+| WhatsApp Message Preview | Shows the exact message that was generated |
+| Internal Notes | Text area for Kartiki to write notes (e.g., "Customer wants gift wrap", "Shipping to Pune") |
+| Status Change Dropdown | Select new status → Save |
+| Delete Order | Remove from records |
+
+#### Order Filters
+| Filter | Options |
+| :--- | :--- |
+| By Status | New / Confirmed / Paid / Shipped / Delivered / Cancelled |
+| By Date Range | From [date] To [date] |
+| Export | Download all filtered orders as CSV / Excel file |
+
+### 6.5 Content & Settings Editor
+
+| Setting | What Kartiki Can Change |
+| :--- | :--- |
+| Logo | Upload new logo image |
+| WhatsApp Number | Change the business number used in all WhatsApp links |
+| Hero Banner | Change homepage banner image + headline text |
+| About Us Text | Edit the story/content on About page |
+| Contact Info | Update phone, email, address, business hours |
+| Social Media Links | Update Instagram/Facebook/YouTube URLs |
+| Policy Pages | Edit text on Privacy, Refund, Terms pages |
+| FAQ Questions | Add/Edit/Delete FAQ items on homepage |
+| Featured Products | Select which products show on homepage |
+
+### 6.6 Admin Panel Design Principles
+- **No jargon.** Use plain language labels ("Add Product" not "Create Entity")
+- **Large buttons.** Easy to tap on tablet/mobile
+- **Icons + Text.** Every action has both an icon and a word label
+- **Confirmation prompts.** "Are you sure you want to delete?" before any destructive action
+- **Auto-save drafts.** If Kartiki is writing a description and accidentally closes the tab, data isn't lost
+- **Mobile accessible.** Admin panel works on phone browser (not just desktop)
+
+---
+
+## 7. DESIGN SPECIFICATIONS
+
+| Parameter | Requirement |
+| :--- | :--- |
+| **Design Style** | Clean, minimal, visual-first. White/light background to let product colors pop. |
+| **Color Palette** | To be proposed (2-3 options). Likely: Soft pastels / Ocean blues / Earthy tones. Client approves one. |
+| **Fonts** | Maximum 2 fonts. 1 for headings (elegant/script), 1 for body (clean sans-serif). Must be readable on mobile. |
+| **Mobile-First** | Designed for 375px width first. Then scaled up. Buttons min 44px height for thumb access. |
+| **Image Style** | Product photos on clean/white background. Lifestyle shots for banners. |
+| **Button Style** | Rounded corners. Primary CTA (WhatsApp) in green. Secondary actions in neutral/grey. |
+| **Spacing** | Generous white space. No clutter. Products breathe. |
+| **Animations** | Minimal. Smooth fade-in on scroll. No heavy animations that slow mobile loading. |
+| **Responsive Breakpoints** | Mobile: 375px-767px. Tablet: 768px-1023px. Desktop: 1024px+ |
+
+---
+
+## 8. TECHNICAL SPECIFICATIONS
+
+| Parameter | Choice |
+| :--- | :--- |
+| **Frontend Markup** | HTML5 + Tailwind CSS (or Bootstrap 5) |
+| **Frontend JavaScript** | Vanilla JS / Alpine.js / jQuery (lightweight, no heavy frameworks) |
+| **Backend Language** | PHP 8.x (Laravel or Slim Framework) OR Node.js (Express) |
+| **Database** | MySQL 8.x |
+| **Hosting** | Shared Linux Hosting (cPanel) – e.g., Hostinger, Bluehost India |
+| **SSL Certificate** | Free Let's Encrypt (HTTPS on all pages) |
+| **Email Service** | Zoho Mail (Free) / Brevo (Free tier: 300 emails/day) |
+| **WhatsApp Method** | `wa.me` URL scheme (Free, no API subscription) |
+| **Image Format** | WebP (auto-converted on upload for speed) |
+| **Max Image Upload** | 5 MB per file. Auto-compressed server-side. Max dimension: 1200px width. |
+| **Max Images Per Product** | 5 |
+| **Analytics** | Google Analytics 4 + Facebook Pixel installed |
+| **Browser Support** | Chrome, Safari, Firefox, Edge (latest 2 versions) |
+| **Page Load Target** | Under 3 seconds on 4G mobile connection |
+| **SEO** | Meta tags on all pages, Alt text on images, Sitemap.xml, Robots.txt |
+| **Backup** | Weekly automated backup via hosting provider |
+
+---
+
+## 9. PERFORMANCE & SEO REQUIREMENTS
+
+| Requirement | Target |
+| :--- | :--- |
+| Homepage Load Time (Mobile 4G) | < 3 seconds |
+| Product Page Load Time | < 2.5 seconds |
+| Google Lighthouse Score (Mobile) | > 80 |
+| Image Optimization | Auto WebP conversion, lazy loading, responsive sizes |
+| Meta Tags | Unique title + description for every page |
+| Image Alt Text | Descriptive alt on all product images |
+| Sitemap.xml | Auto-generated, submitted to Google Search Console |
+| Robots.txt | Configured to allow crawling, block admin panel |
+| Structured Data | Product schema markup (name, price, image) for rich snippets in Google |
+| Google Analytics 4 | Installed and configured |
+| Facebook Pixel | Installed for future ad retargeting |
+| Social Meta Tags | Open Graph tags for clean link previews when shared on WhatsApp/Instagram |
+
+---
+
+## 10. HOSTING, DOMAIN & DEPLOYMENT SCOPE
+
+| Task | Detail |
+| :--- | :--- |
+| Domain Connection | Point client's domain (e.g., kartikiresinart.in) to hosting server |
+| SSL Installation | Free Let's Encrypt certificate. All pages on HTTPS. |
+| Database Setup | Create MySQL database, configure connections, set up tables |
+| Email DNS | Configure MX, SPF, DKIM records for email delivery |
+| File Upload | Deploy all website files to server |
+| Environment Config | Set production environment variables, disable debug mode |
+| Backup Configuration | Enable weekly automated backups |
+| Go-Live Checklist | Test all pages, WhatsApp flow, admin login, contact form, email delivery before DNS switch |
+| Post-Launch Monitoring | Monitor for 48 hours after going live for any errors |
+
+---
+
+## 11. DELIVERABLES
+
+Upon project completion, the following will be handed over to Kartiki:
+
+| # | Deliverable | Format |
+| :--- | :--- | :--- |
+| 1 | Live website accessible on her domain | URL (e.g., www.kartikiresinart.in) |
+| 2 | Admin Panel access | URL + Username + Password |
+| 3 | Complete source code | ZIP file or GitHub repository access |
+| 4 | Database file | SQL dump file |
+| 5 | Admin Training Video | Screen-recorded MP4 (10-15 minutes) showing how to add products, manage orders, edit content |
+| 6 | Written User Guide | PDF with screenshots explaining every Admin Panel feature step-by-step |
+| 7 | Legal Page Content | Drafted text for Privacy Policy, Refund Policy, Terms & Conditions |
+| 8 | Email Templates | 2 designed templates (Order Received + Thank You) |
+| 9 | Hosting & Domain Login Credentials | All usernames/passwords for hosting panel and domain registrar |
+| 10 | Instagram Feed Integration | Working embed on homepage |
+| 11 | Analytics Setup Confirmation | GA4 + Facebook Pixel verified working |
+
+---
+
+## 12. PROJECT TIMELINE
+
+| Phase | Duration | What Happens | Output |
+| :--- | :--- | :--- | :--- |
+| **Phase 1: Design** | Week 1 | Wireframes, color/font selection, layout mockups. Client reviews and approves. | Approved design mockup |
+| **Phase 2: Backend Build** | Week 2-3 | Database setup, Admin Panel development (Login, Products, Orders, Settings modules), WhatsApp logic coding | Working Admin Panel on staging |
+| **Phase 3: Frontend Build** | Week 4 | All customer-facing pages coded. Responsive layout. Image gallery. WhatsApp button. Search. | Staging website for review |
+| **Phase 4: Integration & Content** | Week 5 | Email setup, Instagram embed, SEO, Analytics, Legal pages, Upload first 10-15 products with images | Content-loaded staging site |
+| **Phase 5: Testing** | Week 6 (Days 36-40) | Mobile testing, WhatsApp flow testing, speed check, cross-browser testing, bug fixing | QA cleared |
+| **Phase 6: Launch & Handover** | Week 6 (Days 41-42) | DNS switch, SSL, final live test, training video recording, credential handover | **LIVE WEBSITE** |
+
+**Total Duration: 6 Weeks (42 Days)**
+
+*Timeline may extend by 3-5 days if client delays providing content (photos, text, approvals).*
+
+---
+
+## 13. CLIENT RESPONSIBILITIES (Content & Inputs)
+
+Kartiki must provide the following for the project to proceed smoothly:
+
+| # | What to Provide | When Needed | Format |
+| :--- | :--- | :--- | :--- |
+| 1 | Logo file | Before Week 1 | PNG/SVG with transparent background |
+| 2 | Brand tagline (if any) | Before Week 1 | Text |
+| 3 | WhatsApp Business Number | Before Week 2 | Phone number with country code |
+| 4 | Instagram handle/URL | Before Week 4 | Text |
+| 5 | Product photos (min 3 per product) | Before Week 5 | JPG/PNG, clear, well-lit, min 1000px width |
+| 6 | Product details for first 10-15 items | Before Week 5 | Name, Price, Description, Dimensions, Weight, Material |
+| 7 | "About Us" story/text | Before Week 4 | Paragraph (can be rough, developer will polish) |
+| 8 | Studio/workspace photos (2-3) | Before Week 4 | JPG/PNG |
+| 9 | Contact details (phone, email, address) | Before Week 4 | Text |
+| 10 | Domain name preference | Before Week 6 | e.g., kartikiresinart.in / .com |
+| 11 | Design feedback | Within 3 days of receiving mockups | WhatsApp/Email response |
+| 12 | Staging site feedback | Within 5 days of receiving link | Consolidated list of changes |
+
+---
+
+## 14. REVISIONS ALLOWED
+
+| Stage | Free Revisions |
+| :--- | :--- |
+| Design Mockup (Phase 1) | 2 rounds of changes (color, layout, font adjustments) |
+| Staging Site Review (Phase 5) | 2 rounds of minor changes (text edits, image swaps, small layout tweaks) |
+
+**What counts as "minor change":**
+- Change a color
+- Swap an image
+- Edit text
+- Move a section up/down
+- Fix a bug
+
+**What counts as "new feature" (outside this scope):**
+- Adding a new page not listed in Section 2
+- Adding payment gateway
+- Adding customer login system
+- Adding blog
+- Adding discount/coupon system
+- Adding SMS notifications
+- Complete redesign after approval
+
+---
+
+## 15. EXCLUSIONS (NOT Part of This Project)
+
+The following are **explicitly NOT included** in this website scope:
+
+| # | Excluded Item |
+| :--- | :--- |
+| 1 | Online Payment Gateway (Razorpay / Paytm / Stripe / UPI auto-collect) |
+| 2 | Customer Account / Login / Registration system |
+| 3 | Blog / News / Article CMS |
+| 4 | Mobile App (Android / iOS) |
+| 5 | Multi-language support (Hindi/English toggle) |
+| 6 | Discount codes / Coupon engine |
+| 7 | SMS notifications |
+| 8 | Product photography (client provides images) |
+| 9 | Logo design (client provides logo) |
+| 10 | Social media management / posting |
+| 11 | Ongoing product data entry (client does via Admin Panel) |
+| 12 | Paid third-party plugins or API subscriptions |
+| 13 | Email marketing / Newsletter system |
+| 14 | Advanced analytics dashboard / reporting beyond GA4 |
+| 15 | Content writing (client provides text, developer formats it) |
+
+---
+
+## 16. POST-LAUNCH SUPPORT (30 Days Free)
+
+For the first 30 days after the website goes live:
+
+| Covered | Not Covered |
+| :--- | :--- |
+| Bug fixes (button not working, image broken, WhatsApp link error) | New features not in this SOW |
+| Minor text/image changes (up to 5 edits) | Redesign after approval |
+| Hosting/SSL issues | Product data entry |
+| Email delivery issues | Issues caused by client editing code directly |
+| WhatsApp link formatting errors | Third-party outages (Instagram down, WhatsApp policy changes) |
+
+**Response Time:** Within 24 hours on working days (Mon-Sat).
+
+**After 30 Days:** Support available on per-issue basis or optional Annual Maintenance Contract.
+
+---
+
+## 17. PRODUCT CATEGORY STRUCTURE (Initial Setup)
+
+The following category tree will be created during development:
+
+```
+📁 Finished Products
+│   ├── 📂 Coasters
+│   ├── 📂 Jewelry (Pendants, Earrings, Rings, Bracelets)
+│   ├── 📂 Wall Art & Frames
+│   ├── 📂 Keychains
+│   ├── 📂 Bookmarks
+│   ├── 📂 Trays & Platters
+│   ├── 📂 Phone Cases
+│   └── 📂 Custom / Made-to-Order
+│
+📁 Raw Materials
+│   ├── 📂 Epoxy Resin (Liquid)
+│   ├── 📂 Hardener
+│   ├── 📂 Pigments, Dyes & Inks
+│   ├── 📂 Silicone Molds
+│   ├── 📂 Glitters, Flakes & Embeds
+│   └── 📂 Tools & Accessories
+```
+
+*Note: Kartiki can add/edit/delete categories anytime from Admin Panel after launch.*
+
+---
+
+## 18. ORDER STATUS WORKFLOW
+
+```
+Customer clicks "Order via WhatsApp"
+            │
+            ▼
+     ┌─────────────┐
+     │     NEW     │  ← Auto-created in Admin Panel
+     └──────┬──────┘
+            │ Kartiki replies on WhatsApp
+            ▼
+     ┌─────────────┐
+     │  CONFIRMED  │  ← Kartiki marks manually
+     └──────┬──────┘
+            │ Payment received (UPI / Bank Transfer)
+            ▼
+     ┌─────────────┐
+     │    PAID     │  ← Kartiki marks manually
+     └──────┬──────┘
+            │ Package handed to courier
+            ▼
+     ┌─────────────┐
+     │   SHIPPED   │  ← Kartiki marks manually
+     └──────┬──────┘
+            │ Customer confirms receipt
+            ▼
+     ┌─────────────┐
+     │  DELIVERED  │  ← Kartiki marks manually
+     └─────────────┘
+
+     (Can be marked CANCELLED at any stage)
+```
+
+---
+
+## 19. ACCEPTANCE CRITERIA (Definition of "Done")
+
+The website will be considered complete and ready for handover when ALL of the following are true:
+
+| # | Criteria |
+| :--- | :--- |
+| 1 | All 12 pages (listed in Section 2) are live and functional |
+| 2 | Website is fully responsive on Mobile (Android + iOS), Tablet, and Desktop |
+| 3 | WhatsApp button correctly opens WhatsApp with accurate pre-filled message (items + total) |
+| 4 | Admin Panel: Kartiki can add a product with 3 images in under 2 minutes |
+| 5 | Admin Panel: Kartiki can view and update order statuses |
+| 6 | Admin Panel: Kartiki can edit homepage banner, About text, and Contact info |
+| 7 | Search bar returns relevant product results |
+| 8 | Category filters work correctly |
+| 9 | Image gallery shows multiple images per product |
+| 10 | Email notification fires when new order is generated |
+| 11 | Contact form sends email to Kartiki |
+| 12 | All legal pages are live and linked in footer |
+| 13 | Page load time < 3 seconds on mobile 4G |
+| 14 | SSL (HTTPS) is active |
+| 15 | Google Analytics 4 + Facebook Pixel are firing correctly |
+| 16 | Instagram feed is displaying on homepage |
+| 17 | Training video + PDF guide delivered |
+| 18 | All source code and credentials handed over |
+
+---
+
+## 20. SIGN-OFF
+
+**Client:**
+
+> I, **Kartiki**, owner of **Kartiki ResinArt Studio**, have reviewed this Scope of Work. I understand what is included, what is excluded, and what my responsibilities are. I approve this scope for development.
+
+| | Detail |
+| :--- | :--- |
+| Name | Kartiki |
+| Business | Kartiki ResinArt Studio |
+| Signature | _________________________ |
+| Date | _________________________ |
+
+**Developer:**
+
+> We confirm we will deliver the website as per the specifications outlined in this document.
+
+| | Detail |
+| :--- | :--- |
+| Name | _________________________ |
+| Signature | _________________________ |
+| Date | _________________________ |
+
+---
+
+**— END OF SCOPE OF WORK —**
