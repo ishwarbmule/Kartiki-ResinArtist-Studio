@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Edit3,
   Eye,
   EyeOff,
   Film,
   Image as ImageIcon,
   Instagram,
   Plus,
+  Save,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -32,9 +35,19 @@ export function AdminOffersTab({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const banners = siteContent.offerBanners || [];
+  const [draftBanners, setDraftBanners] = useState<OfferBanner[]>(siteContent.offerBanners || []);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<OfferBanner | null>(null);
 
-  const uploadToFolder = async (file: File, folder: CloudinaryFolder) => {
+  useEffect(() => {
+    setDraftBanners(siteContent.offerBanners || []);
+  }, [siteContent.offerBanners]);
+
+  const uploadToFolder = async (
+    file: File,
+    folder: CloudinaryFolder,
+    onDone: (url: string) => void
+  ) => {
     setUploading(true);
     try {
       const dataUrl = await new Promise<string>((resolve) => {
@@ -52,11 +65,11 @@ export function AdminOffersTab({
       });
       if (res.ok) {
         const data = (await res.json()) as { url: string; storage?: string };
-        setImageUrl(data.url);
+        onDone(data.url);
         onShowToast(
           data.storage === 'cloudinary'
-            ? 'Uploaded banner to Cloudinary (kartiki-resinart/offers)'
-            : 'Uploaded banner image'
+            ? 'Uploaded to Cloudinary (kartiki-resinart/offers) — click Save to publish'
+            : 'Uploaded banner image — click Save to publish'
         );
       } else {
         onShowToast('Upload failed (max 8 MB image)');
@@ -83,7 +96,9 @@ export function AdminOffersTab({
         active: true,
         createdAt: new Date().toISOString(),
       };
-      await onSaveSiteContent({ offerBanners: [newBanner, ...banners] });
+      const updated = [newBanner, ...draftBanners];
+      setDraftBanners(updated);
+      await onSaveSiteContent({ offerBanners: updated });
       setTitle('');
       setSubtitle('');
       setLinkUrl('/shop');
@@ -92,25 +107,62 @@ export function AdminOffersTab({
     }
   };
 
+  const handleSaveEditedBanner = async () => {
+    if (!editDraft) return;
+    if (!editDraft.title.trim() || !editDraft.imageUrl.trim()) {
+      onShowToast('Title and image URL are required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = draftBanners.map((b) => (b.id === editDraft.id ? editDraft : b));
+      setDraftBanners(updated);
+      await onSaveSiteContent({ offerBanners: updated });
+      setEditingId(null);
+      setEditDraft(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveAllOffers = async () => {
+    setSaving(true);
+    try {
+      await onSaveSiteContent({ offerBanners: draftBanners });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const makePrimaryBanner = async (id: string) => {
+    const target = draftBanners.find((b) => b.id === id);
+    if (!target) return;
+    const updated = [{ ...target, active: true }, ...draftBanners.filter((b) => b.id !== id)];
+    setDraftBanners(updated);
+    await onSaveSiteContent({ offerBanners: updated });
+  };
+
   const toggleBanner = async (id: string) => {
-    const updated = banners.map((b) => (b.id === id ? { ...b, active: !b.active } : b));
+    const updated = draftBanners.map((b) => (b.id === id ? { ...b, active: !b.active } : b));
+    setDraftBanners(updated);
     await onSaveSiteContent({ offerBanners: updated });
   };
 
   const deleteBanner = async (id: string) => {
-    if (!window.confirm('Remove this above-hero offer banner?')) return;
-    await onSaveSiteContent({ offerBanners: banners.filter((b) => b.id !== id) });
+    if (!window.confirm('Remove this offer banner?')) return;
+    const updated = draftBanners.filter((b) => b.id !== id);
+    setDraftBanners(updated);
+    await onSaveSiteContent({ offerBanners: updated });
   };
 
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-[#ECE0E9] bg-white p-4 sm:p-6">
         <h2 className="font-display text-2xl font-bold text-[#241426]">
-          Add Above-Hero Offer Banner
+          Add 16:9 Offer Banner
         </h2>
         <p className="mt-1 text-xs text-[#6B576D]">
-          Active offer banners display at full-width 16:9 right above the homepage Hero section. Use
-          16:9 landscape artwork (e.g., 1920×1080 or 1600×900) so the entire image shows without cropping.
+          Upload a 16:9 banner image (1920×1080 or 1600×900) and click Save &amp; Publish Offer Banner.
         </p>
 
         <form onSubmit={handleAddBanner} className="mt-5 space-y-4">
@@ -122,7 +174,7 @@ export function AdminOffersTab({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Festive Varmala Preservation Offer — Free Gift Box"
+                placeholder="e.g. Festive Offer — 15% Off Gift Sets"
                 className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] px-3 text-sm"
               />
             </div>
@@ -140,12 +192,12 @@ export function AdminOffersTab({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-[#241426]">Short Subtitle (Optional)</label>
+              <label className="block text-xs font-semibold text-[#241426]">Short Note (Optional)</label>
               <input
                 type="text"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Limited studio slots this week"
+                placeholder="Limited studio slots"
                 className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] px-3 text-sm"
               />
             </div>
@@ -168,7 +220,7 @@ export function AdminOffersTab({
                     disabled={uploading}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) uploadToFolder(f, 'offers');
+                      if (f) uploadToFolder(f, 'offers', setImageUrl);
                       e.target.value = '';
                     }}
                     className="hidden"
@@ -190,60 +242,190 @@ export function AdminOffersTab({
 
           <button
             type="submit"
-            disabled={saving}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359]"
+            disabled={saving || uploading}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359] disabled:opacity-60"
           >
-            <Plus className="h-4 w-4" />
-            <span>{saving ? 'Publishing...' : 'Publish Offer Banner'}</span>
+            <Save className="h-4 w-4" />
+            <span>{saving ? 'Saving...' : 'Save & Publish Offer Banner'}</span>
           </button>
         </form>
       </div>
 
       <div className="rounded-2xl border border-[#ECE0E9] bg-white p-4 sm:p-6">
-        <h3 className="font-display text-2xl font-bold text-[#241426]">
-          Configured Offer Banners ({banners.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-display text-2xl font-bold text-[#241426]">
+            Configured Offer Banners ({draftBanners.length})
+          </h3>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSaveAllOffers}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1D9E4E] px-4 text-xs font-semibold text-white hover:bg-[#178440] disabled:opacity-60"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{saving ? 'Saving...' : 'Save Offer Changes'}</span>
+          </button>
+        </div>
+
         <div className="mt-4 space-y-4">
-          {banners.map((b) => (
-            <div
-              key={b.id}
-              className="overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#FCF8FA]"
-            >
-              <div className="aspect-video w-full overflow-hidden bg-[#4A154B]">
-                <img src={b.imageUrl} alt={b.title} className="h-full w-full object-cover" />
-              </div>
-              <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-                <div>
-                  <p className="font-semibold text-[#241426]">{b.title}</p>
-                  <p className="text-xs text-[#6B576D]">
-                    Links to <span className="font-mono">{b.linkUrl}</span> ·{' '}
-                    <span className={b.active ? 'font-semibold text-[#1D9E4E]' : 'text-[#7A647C]'}>
-                      {b.active ? 'Visible Above Hero' : 'Hidden'}
-                    </span>
-                  </p>
+          {draftBanners.map((b, idx) => {
+            const isEditing = editingId === b.id && editDraft;
+            return (
+              <div
+                key={b.id}
+                className="overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#FCF8FA]"
+              >
+                <div className="aspect-video w-full overflow-hidden bg-[#4A154B]">
+                  <img
+                    src={isEditing ? editDraft.imageUrl : b.imageUrl}
+                    alt={b.title}
+                    className="h-full w-full object-cover"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleBanner(b.id)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#241426]"
-                  >
-                    {b.active ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    <span>{b.active ? 'Hide' : 'Activate'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteBanner(b.id)}
-                    aria-label={`Delete banner ${b.title}`}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
+
+                {isEditing ? (
+                  <div className="space-y-3 p-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#241426]">
+                          Banner Title
+                        </label>
+                        <input
+                          type="text"
+                          value={editDraft.title}
+                          onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+                          className="mt-1 h-9 w-full rounded border border-[#D8C6D6] bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#241426]">
+                          Click Destination Path
+                        </label>
+                        <input
+                          type="text"
+                          value={editDraft.linkUrl}
+                          onChange={(e) => setEditDraft({ ...editDraft, linkUrl: e.target.value })}
+                          className="mt-1 h-9 w-full rounded border border-[#D8C6D6] bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#241426]">
+                        Replace Banner Image (URL or Upload)
+                      </label>
+                      <div className="mt-1 flex gap-2">
+                        <input
+                          type="text"
+                          value={editDraft.imageUrl}
+                          onChange={(e) => setEditDraft({ ...editDraft, imageUrl: e.target.value })}
+                          className="h-9 flex-1 rounded border border-[#D8C6D6] bg-white px-2.5 text-xs"
+                        />
+                        <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-[#6A1B6D] px-3 text-xs font-semibold text-white whitespace-nowrap">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{uploading ? '...' : 'Upload New'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploading}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                uploadToFolder(f, 'offers', (url) =>
+                                  setEditDraft((prev) => (prev ? { ...prev, imageUrl: url } : prev))
+                                );
+                              }
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={saving || uploading}
+                        onClick={handleSaveEditedBanner}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#6A1B6D] px-4 text-xs font-semibold text-white hover:bg-[#561359]"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        <span>{saving ? 'Saving...' : 'Save Banner'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(null);
+                          setEditDraft(null);
+                        }}
+                        className="min-h-[38px] rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#241426]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
+                    <div>
+                      <p className="font-semibold text-[#241426]">
+                        {b.title}
+                        {idx === 0 && b.active && (
+                          <span className="ml-2 text-xs font-semibold text-[#1D9E4E]">
+                            · Primary Homepage Banner
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-[#6B576D]">
+                        Links to <span className="font-mono">{b.linkUrl}</span> ·{' '}
+                        <span className={b.active ? 'font-semibold text-[#1D9E4E]' : 'text-[#7A647C]'}>
+                          {b.active ? 'Visible on Homepage' : 'Hidden'}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => makePrimaryBanner(b.id)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#6A1B6D] bg-white px-3 text-xs font-semibold text-[#6A1B6D]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Make Primary</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(b.id);
+                          setEditDraft({ ...b });
+                        }}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#241426]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>Edit &amp; Replace</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleBanner(b.id)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#241426]"
+                      >
+                        {b.active ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        <span>{b.active ? 'Hide' : 'Activate'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteBanner(b.id)}
+                        aria-label={`Delete banner ${b.title}`}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

@@ -200,28 +200,26 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
 
         {/* Right: Contiguous Purchase & Specification Module */}
         <div className="lg:col-span-6">
-          <div className="rounded-2xl border border-[#ECE0E9] bg-white p-6 sm:p-8">
+          <div className="rounded-2xl border border-[#ECE0E9] bg-white p-5 sm:p-7">
             <p className="text-xs font-medium text-[#7A647C]">
               <span>{product.categoryName}</span>
-              <span aria-hidden="true" className="mx-1.5">{' · '}</span>
-              <span className="font-mono">{product.sku}</span>
               <span aria-hidden="true" className="mx-1.5">{' · '}</span>
               <span className={isSoldOut ? 'text-red-700 font-semibold' : 'text-[#1D9E4E] font-semibold'}>
                 {isSoldOut ? 'Out of Stock' : 'In Stock'}
               </span>
             </p>
 
-            <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-[#241426] sm:text-4xl">
+            <h1 className="mt-1.5 font-display text-2xl font-bold leading-tight text-[#241426] sm:text-3xl">
               {product.name}
             </h1>
 
-            <div className="mt-4 flex items-baseline gap-3 tabular-nums">
-              <span className="text-3xl font-bold text-[#6A1B6D]">
+            <div className="mt-3 flex items-baseline gap-3 tabular-nums">
+              <span className="text-2xl font-bold text-[#6A1B6D] sm:text-3xl">
                 {formatINR(product.price)}
               </span>
               {product.compareAtPrice && product.compareAtPrice > product.price && (
                 <>
-                  <span className="text-lg text-[#8F7C91] line-through">
+                  <span className="text-base text-[#8F7C91] line-through">
                     {formatINR(product.compareAtPrice)}
                   </span>
                   <span className="text-xs font-semibold text-[#1D9E4E]">
@@ -231,16 +229,16 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
               )}
             </div>
 
-            <p className="mt-1 text-xs text-[#6B576D]">{product.dispatchNote}</p>
-
-            <p className="mt-5 text-sm leading-relaxed text-[#4D3B4F]">
-              {product.description}
-            </p>
+            {product.description && (
+              <p className="mt-4 text-sm leading-relaxed text-[#4D3B4F]">
+                {product.description}
+              </p>
+            )}
 
             {product.highlights.length > 0 && (
-              <ul className="mt-5 space-y-2 border-t border-[#EFE3EB] pt-5">
+              <ul className="mt-4 space-y-1.5 border-t border-[#EFE3EB] pt-4">
                 {product.highlights.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5 text-sm text-[#241426]">
+                  <li key={idx} className="flex items-start gap-2 text-sm text-[#241426]">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#C59B38]" />
                     <span>{item}</span>
                   </li>
@@ -249,26 +247,26 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
             )}
 
             {product.customizable && (
-              <div className="mt-5">
+              <div className="mt-4">
                 <label
                   htmlFor="pdp-custom-note"
                   className="block text-xs font-semibold text-[#241426]"
                 >
-                  Customization Note (Optional: Names, Initials, Color Choice)
+                  Custom Note (Names / Colors)
                 </label>
                 <input
                   id="pdp-custom-note"
                   type="text"
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
-                  placeholder="e.g. Initials K & R, Royal Plum & Gold"
+                  placeholder="Optional custom details..."
                   className="mt-1.5 h-11 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-sm text-[#241426] focus:border-[#6A1B6D] focus:outline-none"
                 />
               </div>
             )}
 
             {/* Quantity + Primary WhatsApp Order Button */}
-            <div className="mt-6 space-y-3 border-t border-[#EFE3EB] pt-6">
+            <div className="mt-5 space-y-3 border-t border-[#EFE3EB] pt-5">
               {!isSoldOut ? (
                 <>
                   <div className="flex items-center justify-between">
@@ -278,7 +276,7 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                         type="button"
                         onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                         aria-label="Decrease quantity"
-                        className="inline-flex h-11 w-11 items-center justify-center text-[#241426] hover:text-[#6A1B6D]"
+                        className="inline-flex h-10 w-10 items-center justify-center text-[#241426] hover:text-[#6A1B6D]"
                       >
                         <Minus className="h-4 w-4" />
                       </button>
@@ -289,7 +287,7 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                         type="button"
                         onClick={() => setQuantity((q) => Math.min(10, q + 1))}
                         aria-label="Increase quantity"
-                        className="inline-flex h-11 w-11 items-center justify-center text-[#241426] hover:text-[#6A1B6D]"
+                        className="inline-flex h-10 w-10 items-center justify-center text-[#241426] hover:text-[#6A1B6D]"
                       >
                         <Plus className="h-4 w-4" />
                       </button>
@@ -300,13 +298,13 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                     type="button"
                     disabled={ordering}
                     onClick={handleDirectWhatsApp}
-                    className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-lg bg-[#1D9E4E] px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-[#178440] disabled:opacity-60"
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#1D9E4E] px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-[#178440] disabled:opacity-60"
                   >
                     <MessageCircle className="h-5 w-5" />
                     <span>
                       {ordering
-                        ? 'Generating WhatsApp Order...'
-                        : `Order via WhatsApp · ${formatINR(product.price * quantity)}`}
+                        ? 'Opening WhatsApp...'
+                        : `Order on WhatsApp · ${formatINR(product.price * quantity)}`}
                     </span>
                   </button>
 
@@ -314,17 +312,17 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                     <button
                       type="button"
                       onClick={() => addToBag(product, quantity, customNote)}
-                      className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#6A1B6D] bg-white px-4 text-sm font-semibold text-[#6A1B6D] hover:bg-[#F7E4EF]/60"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#6A1B6D] bg-white px-4 text-sm font-semibold text-[#6A1B6D] hover:bg-[#F7E4EF]/60"
                     >
                       <ShoppingBag className="h-4 w-4" />
-                      <span>Add to Order Bag</span>
+                      <span>Add to Bag</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleShare}
                       aria-label="Share product link"
-                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-lg border border-[#D8C6D6] bg-white px-4 text-sm font-medium text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D8C6D6] bg-white px-4 text-sm font-medium text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
                     >
                       <Share2 className="h-4 w-4" />
                       <span>Share</span>
@@ -339,7 +337,7 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                     className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359]"
                   >
                     <Bell className="h-4 w-4" />
-                    <span>Notify Me When Back in Stock</span>
+                    <span>Notify When Back in Stock</span>
                   </button>
                   <button
                     type="button"
@@ -347,15 +345,10 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#D8C6D6] text-sm font-medium text-[#4B394D]"
                   >
                     <Share2 className="h-4 w-4" />
-                    <span>Share Product</span>
+                    <span>Share</span>
                   </button>
                 </div>
               )}
-
-              <p className="text-xs leading-relaxed text-[#6B576D]">
-                Shipping charges ₹50–₹150 approx. depending on pincode. Stock &amp; final quote
-                confirmed directly on WhatsApp.
-              </p>
             </div>
 
             {/* Specifications Table */}
@@ -416,11 +409,11 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
 
       {/* Related Products */}
       {related.length > 0 && (
-        <section className="mt-16 border-t border-[#EBDCE6] pt-12">
-          <h2 className="font-display text-3xl font-bold text-[#241426]">
+        <section className="mt-12 border-t border-[#EBDCE6] pt-10">
+          <h2 className="font-display text-2xl font-bold text-[#241426] sm:text-3xl">
             You May Also Like
           </h2>
-          <div className="mt-7 grid items-stretch gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-5 grid grid-cols-2 items-stretch gap-3 sm:gap-5 lg:grid-cols-3">
             {related.map((item) => (
               <ProductCard key={item.id} product={item} />
             ))}

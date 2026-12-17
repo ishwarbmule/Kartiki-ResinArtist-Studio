@@ -72,19 +72,16 @@ export function ContactPage() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
       <div className="max-w-2xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#C59B38]">
-          Direct Studio Assistance
-        </p>
-        <h1 className="mt-1.5 font-display text-4xl font-bold text-[#241426] sm:text-5xl">
+        <h1 className="font-display text-3xl font-bold text-[#241426] sm:text-4xl">
           <LiveEditableText
             field="contactHeading"
             value={siteContent.contactHeading}
             label="Contact Heading"
           />
         </h1>
-        <p className="mt-3 text-base leading-relaxed text-[#5E4B60]">
+        <p className="mt-2 text-sm leading-relaxed text-[#5E4B60] sm:text-base">
           <LiveEditableText
             field="contactIntro"
             value={siteContent.contactIntro}
@@ -94,7 +91,7 @@ export function ContactPage() {
         </p>
       </div>
 
-      <div className="mt-10 grid gap-8 lg:grid-cols-12">
+      <div className="mt-8 grid gap-8 lg:grid-cols-12">
         {/* Left: Direct Studio Channels + Google Map */}
         <div className="space-y-6 lg:col-span-5">
           <div className="rounded-2xl border border-[#ECE0E9] bg-white p-6 space-y-5">

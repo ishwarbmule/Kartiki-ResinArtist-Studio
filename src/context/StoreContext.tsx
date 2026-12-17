@@ -72,15 +72,39 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 const BAG_STORAGE_KEY = 'kra_order_bag_v1';
+const BOOTSTRAP_CACHE_KEY = 'kra_bootstrap_cache_v1';
+
+function readBootstrapCache(): {
+  products?: Product[];
+  categories?: Category[];
+  categoryGroups?: CategoryGroupItem[];
+  siteContent?: SiteContent;
+} | null {
+  try {
+    const raw = localStorage.getItem(BOOTSTRAP_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const initialCache = readBootstrapCache();
   const [currentPath, setCurrentPath] = useState<string>(() => {
     return window.location.pathname + window.location.search;
   });
-  const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [categories, setCategories] = useState<Category[]>(initialCategories);
-  const [categoryGroups, setCategoryGroups] = useState<CategoryGroupItem[]>(initialCategoryGroups);
-  const [siteContent, setSiteContent] = useState<SiteContent>(initialSiteContent);
+  const [products, setProducts] = useState<Product[]>(
+    initialCache?.products?.length ? initialCache.products : initialProducts
+  );
+  const [categories, setCategories] = useState<Category[]>(
+    initialCache?.categories?.length ? initialCache.categories : initialCategories
+  );
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroupItem[]>(
+    initialCache?.categoryGroups?.length ? initialCache.categoryGroups : initialCategoryGroups
+  );
+  const [siteContent, setSiteContent] = useState<SiteContent>(
+    initialCache?.siteContent ? initialCache.siteContent : initialSiteContent
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [bagOpen, setBagOpen] = useState<boolean>(false);
@@ -121,7 +145,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const refreshBootstrap = useCallback(async () => {
     try {
-      const res = await fetch('/api/bootstrap');
+      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as {
           products: Product[];
@@ -135,9 +159,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setCategoryGroups(data.categoryGroups);
         }
         setSiteContent(data.siteContent);
+        try {
+          localStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify(data));
+        } catch {
+          // ignore storage quota errors
+        }
       }
     } catch {
-      // Keep seed data if network momentarily unavailable
+      // Keep cached/seed data if network momentarily unavailable
     } finally {
       setLoading(false);
     }
@@ -347,24 +376,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateSiteContent = useCallback(
     async (patch: Partial<SiteContent>) => {
+      if (!adminToken) {
+        showToast('Please sign in as Admin to save changes');
+        throw new Error('Admin authentication required');
+      }
       const next = { ...siteContent, ...patch };
       setSiteContent(next);
-      if (!adminToken) return;
       const res = await fetch('/api/site-content', {
         method: 'PUT',
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${adminToken}`,
         },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        const saved = (await res.json()) as SiteContent;
-        setSiteContent(saved);
-        showToast('Website changes saved live');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        await refreshBootstrap();
+        const msg = errData.error || 'Could not save changes. Please sign in again.';
+        showToast(msg);
+        throw new Error(msg);
       }
+      const saved = (await res.json()) as SiteContent;
+      setSiteContent(saved);
+      try {
+        const existing = readBootstrapCache() || {};
+        localStorage.setItem(
+          BOOTSTRAP_CACHE_KEY,
+          JSON.stringify({ ...existing, siteContent: saved })
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+      showToast('Changes saved live');
     },
-    [adminToken, showToast, siteContent]
+    [adminToken, refreshBootstrap, showToast, siteContent]
   );
 
   return (

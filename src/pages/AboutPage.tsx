@@ -28,16 +28,13 @@ export function AboutPage() {
   ];
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="grid items-stretch gap-10 lg:grid-cols-12">
+    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <div className="grid items-stretch gap-8 lg:grid-cols-12">
         <div className="flex flex-col justify-center lg:col-span-6">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#C59B38]">
-            Our Studio Story · Pune, Maharashtra
-          </p>
-          <h1 className="mt-2 font-display text-4xl font-bold leading-tight text-[#241426] [text-wrap:balance] sm:text-5xl">
+          <h1 className="font-display text-3xl font-bold leading-tight text-[#241426] [text-wrap:balance] sm:text-4xl">
             <LiveEditableText field="aboutTitle" value={siteContent.aboutTitle} label="About Title" />
           </h1>
-          <p className="mt-4 text-base font-medium leading-relaxed text-[#6A1B6D]">
+          <p className="mt-3 text-base font-medium leading-relaxed text-[#6A1B6D]">
             <LiveEditableText
               field="aboutLead"
               value={siteContent.aboutLead}
@@ -45,7 +42,7 @@ export function AboutPage() {
               label="About Lead"
             />
           </p>
-          <p className="mt-4 text-sm leading-relaxed text-[#4D3B4F] sm:text-base">
+          <p className="mt-3 text-sm leading-relaxed text-[#4D3B4F] sm:text-base">
             <LiveEditableText
               field="aboutStory"
               value={siteContent.aboutStory}
@@ -53,32 +50,24 @@ export function AboutPage() {
               label="About Story"
             />
           </p>
-          <p className="mt-4 text-sm leading-relaxed text-[#4D3B4F] sm:text-base">
-            <LiveEditableText
-              field="aboutMission"
-              value={siteContent.aboutMission}
-              multiline
-              label="About Mission"
-            />
-          </p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3">
+          <div className="mt-6 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => navigate('/shop')}
-              className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#6A1B6D] px-6 text-sm font-semibold text-white hover:bg-[#561359]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359]"
             >
-              <span>Browse Our Collection</span>
+              <span>Shop Products</span>
               <ArrowRight className="h-4 w-4" />
             </button>
             <a
               href={waHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-[46px] items-center gap-2 rounded-lg border border-[#D8C6D6] bg-white px-5 text-sm font-semibold text-[#241426] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D8C6D6] bg-white px-5 text-sm font-semibold text-[#241426] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
             >
               <MessageCircle className="h-4 w-4 text-[#1D9E4E]" />
-              <span>Chat With Kartiki</span>
+              <span>WhatsApp Us</span>
             </a>
           </div>
         </div>
@@ -97,38 +86,28 @@ export function AboutPage() {
       </div>
 
       {/* Studio Craft Process */}
-      <section className="mt-16 rounded-2xl border border-[#ECE0E9] bg-white p-8 sm:p-12">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#C59B38]">
-            Inside the Atelier
-          </p>
-          <h2 className="mt-1.5 font-display text-3xl font-bold text-[#241426]">
-            How Every Piece Is Crafted
-          </h2>
-        </div>
+      <section className="mt-10 rounded-2xl border border-[#ECE0E9] bg-white p-6 sm:mt-12 sm:p-8">
+        <h2 className="font-display text-2xl font-bold text-[#241426]">
+          How We Craft
+        </h2>
 
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {processSteps.map((item) => (
-            <div key={item.step} className="rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-5">
+            <div key={item.step} className="rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-4">
               <CheckCircle2 className="h-5 w-5 text-[#6A1B6D]" />
-              <h3 className="mt-3 font-display text-xl font-bold text-[#241426]">{item.step}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#5E4B60]">{item.detail}</p>
+              <h3 className="mt-2.5 font-display text-lg font-bold text-[#241426]">{item.step}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#5E4B60] sm:text-sm">{item.detail}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* Studio Workspace Gallery */}
-      <section className="mt-16">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#C59B38]">
-              Workspace &amp; Finished Pieces
-            </p>
-            <h2 className="mt-1.5 font-display text-3xl font-bold text-[#241426]">
-              From Our Workbench to Your Home
-            </h2>
-          </div>
+      <section className="mt-10 sm:mt-12">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="font-display text-2xl font-bold text-[#241426]">
+            Studio Gallery
+          </h2>
           <div className="flex items-center gap-3">
             <a
               href={siteContent.instagramUrl}

@@ -69,12 +69,8 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
     : selectedGroup !== 'All'
       ? selectedGroup
       : localQuery.trim()
-        ? `Search Results for "${localQuery.trim()}"`
-        : 'Our Collection';
-
-  const pageSubtitle = activeCategoryObj
-    ? activeCategoryObj.description
-    : 'Explore handcrafted resin jewellery, preserved floral keepsakes, home decor, and studio-grade epoxy supplies.';
+        ? `Search: "${localQuery.trim()}"`
+        : 'All Products';
 
   const resetFilters = () => {
     setSelectedGroup('All');
@@ -86,19 +82,18 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
   };
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="rounded-2xl border border-[#EBDCE6] bg-gradient-to-r from-[#F7E4EF]/75 to-[#FDECD9]/75 px-6 py-8 sm:px-10">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#6A1B6D]">
-          Kartiki ResinArt Catalog
-        </p>
-        <h1 className="mt-1.5 font-display text-3xl font-bold text-[#241426] sm:text-4xl">
+    <main className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="font-display text-2xl font-bold text-[#241426] sm:text-3xl">
           {pageTitle}
         </h1>
-        <p className="mt-2 max-w-2xl text-sm text-[#5E4B60]">{pageSubtitle}</p>
+        <span className="text-xs font-medium text-[#6B576D] tabular-nums">
+          {filtered.length} {filtered.length === 1 ? 'item' : 'items'}
+        </span>
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="mt-8 flex flex-col gap-4 rounded-xl border border-[#ECE0E9] bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#ECE0E9] bg-white p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {groupTabs.map((grp) => (
             <button
@@ -249,7 +244,7 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
         </div>
       ) : (
         <>
-          <div className="mt-6 grid items-stretch gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-5 grid grid-cols-2 items-stretch gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
             {shownProducts.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}

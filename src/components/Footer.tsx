@@ -14,9 +14,8 @@ export function Footer() {
             <h3 className="font-display text-2xl font-bold tracking-tight">
               KARTIKI <span className="text-[#E5CE8E]">RESINART</span>
             </h3>
-            <p className="mt-3 text-sm leading-relaxed text-white/80">
-              {siteContent.tagline}. Boutique resin art studio &amp; raw material supplier based in
-              Pune, Maharashtra.
+            <p className="mt-2.5 text-sm leading-relaxed text-white/80">
+              {siteContent.tagline}
             </p>
             <div className="mt-5 flex items-center gap-3">
               <a

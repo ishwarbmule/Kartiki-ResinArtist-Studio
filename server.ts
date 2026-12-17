@@ -392,6 +392,7 @@ export function createApiApp(): express.Express {
   });
 
   app.get('/api/bootstrap', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const db = readDb();
     res.json({
       products: db.products,
@@ -1358,11 +1359,13 @@ export function createApiApp(): express.Express {
   // SITE CONTENT / OFFERS / LIVE EDIT CMS API
   // ==========================================
   app.get('/api/site-content', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const db = readDb();
     res.json(db.siteContent);
   });
 
   app.put('/api/site-content', requireAdmin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const db = readDb();
     db.siteContent = { ...db.siteContent, ...req.body };
     appendActivity(db, 'Updated website content, offers & branding');
