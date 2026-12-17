@@ -22,11 +22,17 @@ import type {
   Customer,
   EmailLog,
   Order,
-  OrderStatus,
   Product,
   SiteContent,
   StockNotification,
 } from './src/types/store.js';
+import type {
+  DbSlice,
+  PasswordResetRecord,
+  StoreDatabase,
+  StoredCustomer,
+} from './src/types/db.js';
+import { readNeonDb, writeNeonDb } from './src/db/neonStore.js';
 import {
   generateOrderNumber,
   resolveCloudinaryFolder,
@@ -56,34 +62,6 @@ const UPLOAD_DIR = IS_VERCEL
   ? path.resolve('/tmp', 'kartiki-uploads')
   : path.resolve(__dirname, 'public', 'uploads');
 
-interface StoredCustomer extends Customer {
-  passwordHash?: string;
-  salt?: string;
-}
-
-interface PasswordResetRecord {
-  email: string;
-  codeHash: string;
-  expiresAt: number;
-  role: 'customer' | 'admin';
-}
-
-interface StoreDatabase {
-  products: Product[];
-  categories: Category[];
-  categoryGroups: CategoryGroupItem[];
-  orders: Order[];
-  customers: StoredCustomer[];
-  siteContent: SiteContent;
-  messages: ContactMessage[];
-  stockNotifications: StockNotification[];
-  activityLog: ActivityLog[];
-  emailLogs: EmailLog[];
-  passwordResets: PasswordResetRecord[];
-  adminPasswordHash?: string;
-  adminPasswordSalt?: string;
-}
-
 const ADMIN_EMAILS = new Set([
   (process.env.ADMIN_EMAIL || 'kartikiresinartist31@gmail.com').toLowerCase(),
   'kartiki@kartikiresinart.in',
@@ -97,6 +75,7 @@ const SESSION_SECRET =
     : crypto.randomBytes(32).toString('hex'));
 
 const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '');
+const DATABASE_URL = cleanEnv(process.env.DATABASE_URL);
 const CLOUDINARY_CLOUD_NAME = cleanEnv(process.env.CLOUDINARY_CLOUD_NAME);
 const CLOUDINARY_API_KEY = cleanEnv(process.env.CLOUDINARY_API_KEY);
 const CLOUDINARY_API_SECRET = cleanEnv(process.env.CLOUDINARY_API_SECRET);
@@ -122,6 +101,31 @@ function sanitizeCustomer(c: StoredCustomer): Customer {
   return publicCustomer;
 }
 
+function buildSeedDatabase(): StoreDatabase {
+  if (fs.existsSync(BUNDLED_DATA_FILE)) {
+    try {
+      const raw = fs.readFileSync(BUNDLED_DATA_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as StoreDatabase;
+      return normalizeDbShape(parsed).db;
+    } catch {
+      // fall through to code defaults
+    }
+  }
+  return {
+    products: initialProducts,
+    categories: initialCategories,
+    categoryGroups: initialCategoryGroups,
+    orders: initialOrders,
+    customers: initialCustomers,
+    siteContent: initialSiteContent,
+    messages: initialMessages,
+    stockNotifications: [],
+    activityLog: initialActivityLog,
+    emailLogs: [],
+    passwordResets: [],
+  };
+}
+
 function ensureStorage(): void {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -131,28 +135,11 @@ function ensureStorage(): void {
       fs.copyFileSync(BUNDLED_DATA_FILE, DATA_FILE);
       return;
     }
-    const seed: StoreDatabase = {
-      products: initialProducts,
-      categories: initialCategories,
-      categoryGroups: initialCategoryGroups,
-      orders: initialOrders,
-      customers: initialCustomers,
-      siteContent: initialSiteContent,
-      messages: initialMessages,
-      stockNotifications: [],
-      activityLog: initialActivityLog,
-      emailLogs: [],
-      passwordResets: [],
-    };
-    fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2), 'utf-8');
+    fs.writeFileSync(DATA_FILE, JSON.stringify(buildSeedDatabase(), null, 2), 'utf-8');
   }
 }
 
-function readDb(): StoreDatabase {
-  ensureStorage();
-  const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-  const db = JSON.parse(raw) as StoreDatabase;
-
+function normalizeDbShape(db: StoreDatabase): { db: StoreDatabase; dirty: boolean } {
   let dirty = false;
   if (!Array.isArray(db.categoryGroups) || db.categoryGroups.length === 0) {
     db.categoryGroups = initialCategoryGroups.map((g) => ({ ...g }));
@@ -220,18 +207,59 @@ function readDb(): StoreDatabase {
       dirty = true;
     }
   }
+  return { db, dirty };
+}
 
+function readJsonDb(): StoreDatabase {
+  ensureStorage();
+  const raw = fs.readFileSync(DATA_FILE, 'utf-8');
+  const parsed = JSON.parse(raw) as StoreDatabase;
+  const { db, dirty } = normalizeDbShape(parsed);
   if (dirty) {
-    writeDb(db);
+    writeJsonDb(db);
   }
   return db;
 }
 
-function writeDb(db: StoreDatabase): void {
+function writeJsonDb(db: StoreDatabase): void {
   ensureStorage();
   const tmpFile = `${DATA_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
   fs.renameSync(tmpFile, DATA_FILE);
+}
+
+async function readDb(): Promise<StoreDatabase> {
+  if (DATABASE_URL) {
+    const neonDb = await readNeonDb(DATABASE_URL, buildSeedDatabase);
+    const { db, dirty } = normalizeDbShape(neonDb);
+    if (dirty) {
+      await writeNeonDb(DATABASE_URL, db, buildSeedDatabase, [
+        'categoryGroups',
+        'customers',
+        'emailLogs',
+        'passwordResets',
+        'siteContent',
+      ]);
+    }
+    return db;
+  }
+  return readJsonDb();
+}
+
+async function writeDb(db: StoreDatabase, slices?: DbSlice[]): Promise<void> {
+  if (DATABASE_URL) {
+    await writeNeonDb(DATABASE_URL, db, buildSeedDatabase, slices);
+    return;
+  }
+  writeJsonDb(db);
+}
+
+function asyncHandler(
+  fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>
+): express.RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
 }
 
 function appendActivity(db: StoreDatabase, action: string): void {
@@ -380,66 +408,79 @@ async function sendStudioEmail(
 }
 
 export function createApiApp(): express.Express {
-  ensureStorage();
-  readDb();
+  if (!DATABASE_URL) {
+    ensureStorage();
+  }
 
   const app = express();
   app.use(express.json({ limit: '30mb' }));
   app.use('/uploads', express.static(UPLOAD_DIR));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'Kartiki ResinArt Studio API' });
-  });
-
-  app.get('/api/bootstrap', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('CDN-Cache-Control', 'no-store');
-    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
-    const db = readDb();
     res.json({
-      products: db.products,
-      categories: db.categories,
-      categoryGroups: db.categoryGroups,
-      siteContent: db.siteContent,
-      integrations: {
-        cloudinaryConfigured: Boolean(
-          CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
-        ),
-        cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || '',
-        ephemeralServerless: IS_VERCEL,
-      },
+      status: 'ok',
+      service: 'Kartiki ResinArt Studio API',
+      databaseConfigured: Boolean(DATABASE_URL),
     });
   });
+
+  app.get(
+    '/api/bootstrap',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('CDN-Cache-Control', 'no-store');
+      res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
+      const db = await readDb();
+      res.json({
+        products: db.products,
+        categories: db.categories,
+        categoryGroups: db.categoryGroups,
+        siteContent: db.siteContent,
+        integrations: {
+          cloudinaryConfigured: Boolean(
+            CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
+          ),
+          cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || '',
+          databaseConfigured: Boolean(DATABASE_URL),
+          databaseProvider: DATABASE_URL ? 'neon-postgres' : IS_VERCEL ? 'vercel-tmp' : 'local-json',
+          ephemeralServerless: IS_VERCEL && !DATABASE_URL,
+        },
+      });
+    })
+  );
 
   // ==========================================
   // ADMIN AUTH ROUTES
   // ==========================================
-  app.post('/api/auth/login', (req, res) => {
-    const db = readDb();
-    const emailInput = String(req.body?.email || '').trim().toLowerCase();
-    const passwordInput = String(req.body?.password || '');
+  app.post(
+    '/api/auth/login',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const emailInput = String(req.body?.email || '').trim().toLowerCase();
+      const passwordInput = String(req.body?.password || '');
 
-    if (!ADMIN_EMAILS.has(emailInput)) {
-      res.status(401).json({ error: 'Invalid admin email or password.' });
-      return;
-    }
+      if (!ADMIN_EMAILS.has(emailInput)) {
+        res.status(401).json({ error: 'Invalid admin email or password.' });
+        return;
+      }
 
-    let valid = false;
-    if (db.adminPasswordHash && db.adminPasswordSalt) {
-      valid = verifySecret(passwordInput, db.adminPasswordSalt, db.adminPasswordHash);
-    } else {
-      valid = passwordInput === ADMIN_DEFAULT_PASSWORD;
-    }
+      let valid = false;
+      if (db.adminPasswordHash && db.adminPasswordSalt) {
+        valid = verifySecret(passwordInput, db.adminPasswordSalt, db.adminPasswordHash);
+      } else {
+        valid = passwordInput === ADMIN_DEFAULT_PASSWORD;
+      }
 
-    if (!valid) {
-      res.status(401).json({ error: 'Invalid admin email or password.' });
-      return;
-    }
+      if (!valid) {
+        res.status(401).json({ error: 'Invalid admin email or password.' });
+        return;
+      }
 
-    const token = issueAdminToken(emailInput);
-    res.json({ token, email: emailInput, name: 'Kartiki' });
-  });
+      const token = issueAdminToken(emailInput);
+      res.json({ token, email: emailInput, name: 'Kartiki' });
+    })
+  );
 
   app.get('/api/auth/session', (req, res) => {
     const email = verifyAdminToken(req);
@@ -457,165 +498,177 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
-  app.post('/api/auth/forgot-password', async (req, res) => {
-    const db = readDb();
-    const emailInput = String(req.body?.email || '').trim().toLowerCase();
-    if (ADMIN_EMAILS.has(emailInput)) {
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+  app.post(
+    '/api/auth/forgot-password',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const emailInput = String(req.body?.email || '').trim().toLowerCase();
+      if (ADMIN_EMAILS.has(emailInput)) {
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+        db.passwordResets = db.passwordResets.filter(
+          (r) => !(r.email === emailInput && r.role === 'admin')
+        );
+        db.passwordResets.push({
+          email: emailInput,
+          codeHash,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+          role: 'admin',
+        });
+        const mail = buildForgotPasswordEmail('Kartiki', code, true);
+        await sendStudioEmail(db, {
+          to: emailInput,
+          subject: mail.subject,
+          html: mail.html,
+          text: mail.text,
+          type: 'password-reset',
+        });
+        appendActivity(db, `Admin password reset verification requested for ${emailInput}`);
+        await writeDb(db, ['passwordResets', 'emailLogs', 'activityLog']);
+      }
+      res.json({
+        ok: true,
+        message:
+          'If that admin email matches studio records, a 6-digit reset code has been dispatched.',
+      });
+    })
+  );
+
+  app.post(
+    '/api/auth/reset-password',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const emailInput = String(req.body?.email || '').trim().toLowerCase();
+      const code = String(req.body?.code || '').trim();
+      const newPassword = String(req.body?.newPassword || '');
+
+      const errs = validatePasswordReset({ email: emailInput, code, newPassword });
+      if (errs.length > 0) {
+        res.status(400).json({ error: errs.join(' ') });
+        return;
+      }
+
       const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+      const record = db.passwordResets.find(
+        (r) =>
+          r.email === emailInput &&
+          r.role === 'admin' &&
+          r.codeHash === codeHash &&
+          r.expiresAt > Date.now()
+      );
+      if (!record) {
+        res.status(400).json({ error: 'Invalid or expired verification code.' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      db.adminPasswordSalt = salt;
+      db.adminPasswordHash = hashSecret(newPassword, salt);
       db.passwordResets = db.passwordResets.filter(
         (r) => !(r.email === emailInput && r.role === 'admin')
       );
-      db.passwordResets.push({
-        email: emailInput,
-        codeHash,
-        expiresAt: Date.now() + 15 * 60 * 1000,
-        role: 'admin',
-      });
-      const mail = buildForgotPasswordEmail('Kartiki', code, true);
+
+      const mail = buildPasswordChangedEmail('Kartiki');
       await sendStudioEmail(db, {
         to: emailInput,
         subject: mail.subject,
         html: mail.html,
         text: mail.text,
-        type: 'password-reset',
+        type: 'password-changed',
       });
-      appendActivity(db, `Admin password reset verification requested for ${emailInput}`);
-      writeDb(db);
-    }
-    res.json({
-      ok: true,
-      message:
-        'If that admin email matches studio records, a 6-digit reset code has been dispatched.',
-    });
-  });
-
-  app.post('/api/auth/reset-password', async (req, res) => {
-    const db = readDb();
-    const emailInput = String(req.body?.email || '').trim().toLowerCase();
-    const code = String(req.body?.code || '').trim();
-    const newPassword = String(req.body?.newPassword || '');
-
-    const errs = validatePasswordReset({ email: emailInput, code, newPassword });
-    if (errs.length > 0) {
-      res.status(400).json({ error: errs.join(' ') });
-      return;
-    }
-
-    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
-    const record = db.passwordResets.find(
-      (r) =>
-        r.email === emailInput &&
-        r.role === 'admin' &&
-        r.codeHash === codeHash &&
-        r.expiresAt > Date.now()
-    );
-    if (!record) {
-      res.status(400).json({ error: 'Invalid or expired verification code.' });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    db.adminPasswordSalt = salt;
-    db.adminPasswordHash = hashSecret(newPassword, salt);
-    db.passwordResets = db.passwordResets.filter(
-      (r) => !(r.email === emailInput && r.role === 'admin')
-    );
-
-    const mail = buildPasswordChangedEmail('Kartiki');
-    await sendStudioEmail(db, {
-      to: emailInput,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      type: 'password-changed',
-    });
-    appendActivity(db, 'Admin password was updated via verification code');
-    writeDb(db);
-    res.json({ ok: true, message: 'Admin password updated. You may sign in now.' });
-  });
+      appendActivity(db, 'Admin password was updated via verification code');
+      await writeDb(db, ['adminAuth', 'passwordResets', 'emailLogs', 'activityLog']);
+      res.json({ ok: true, message: 'Admin password updated. You may sign in now.' });
+    })
+  );
 
   // ==========================================
   // CUSTOMER ACCOUNT & PASSWORD RESET ROUTES
   // ==========================================
-  app.post('/api/customer/register', async (req, res) => {
-    const db = readDb();
-    const { name, email, phone, password, address, city, pincode } = req.body || {};
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const errs = validateCustomerRegistration({
-      name: String(name || ''),
-      email: cleanEmail,
-      phone: String(phone || ''),
-      password: String(password || ''),
-    });
-    if (errs.length > 0) {
-      res.status(400).json({ error: errs.join(' ') });
-      return;
-    }
-
-    if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-      res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const newCustomer: StoredCustomer = {
-      id: `cust-${Date.now()}`,
-      name: String(name).trim(),
-      email: cleanEmail,
-      phone: String(phone).trim(),
-      address: String(address || '').trim(),
-      city: String(city || '').trim(),
-      pincode: String(pincode || '').trim(),
-      status: 'Active',
-      notes: '',
-      createdAt: new Date().toISOString(),
-      salt,
-      passwordHash: hashSecret(String(password), salt),
-    };
-
-    db.customers.unshift(newCustomer);
-
-    const welcomeMail = buildWelcomeEmail(newCustomer.name, newCustomer.email);
-    await sendStudioEmail(db, {
-      to: newCustomer.email,
-      subject: welcomeMail.subject,
-      html: welcomeMail.html,
-      text: welcomeMail.text,
-      type: 'welcome',
-    });
-
-    appendActivity(db, `New customer registered: ${newCustomer.name} (${newCustomer.email})`);
-    writeDb(db);
-
-    const token = issueCustomerToken(newCustomer.id, newCustomer.email);
-    res.status(201).json({ token, customer: sanitizeCustomer(newCustomer) });
-  });
-
-  app.post('/api/customer/login', (req, res) => {
-    const db = readDb();
-    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-    if (!customer || !customer.passwordHash || !customer.salt) {
-      res.status(401).json({ error: 'Invalid email or password.' });
-      return;
-    }
-    if (customer.status === 'Blocked') {
-      res.status(403).json({
-        error: 'This account is currently restricted. Please contact +919226615459 on WhatsApp.',
+  app.post(
+    '/api/customer/register',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { name, email, phone, password, address, city, pincode } = req.body || {};
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const errs = validateCustomerRegistration({
+        name: String(name || ''),
+        email: cleanEmail,
+        phone: String(phone || ''),
+        password: String(password || ''),
       });
-      return;
-    }
-    if (!verifySecret(password, customer.salt, customer.passwordHash)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
-      return;
-    }
+      if (errs.length > 0) {
+        res.status(400).json({ error: errs.join(' ') });
+        return;
+      }
 
-    const token = issueCustomerToken(customer.id, customer.email);
-    res.json({ token, customer: sanitizeCustomer(customer) });
-  });
+      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+        res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const newCustomer: StoredCustomer = {
+        id: `cust-${Date.now()}`,
+        name: String(name).trim(),
+        email: cleanEmail,
+        phone: String(phone).trim(),
+        address: String(address || '').trim(),
+        city: String(city || '').trim(),
+        pincode: String(pincode || '').trim(),
+        status: 'Active',
+        notes: '',
+        createdAt: new Date().toISOString(),
+        salt,
+        passwordHash: hashSecret(String(password), salt),
+      };
+
+      db.customers.unshift(newCustomer);
+
+      const welcomeMail = buildWelcomeEmail(newCustomer.name, newCustomer.email);
+      await sendStudioEmail(db, {
+        to: newCustomer.email,
+        subject: welcomeMail.subject,
+        html: welcomeMail.html,
+        text: welcomeMail.text,
+        type: 'welcome',
+      });
+
+      appendActivity(db, `New customer registered: ${newCustomer.name} (${newCustomer.email})`);
+      await writeDb(db, ['customers', 'emailLogs', 'activityLog']);
+
+      const token = issueCustomerToken(newCustomer.id, newCustomer.email);
+      res.status(201).json({ token, customer: sanitizeCustomer(newCustomer) });
+    })
+  );
+
+  app.post(
+    '/api/customer/login',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+      const password = String(req.body?.password || '');
+
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (!customer || !customer.passwordHash || !customer.salt) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+      if (customer.status === 'Blocked') {
+        res.status(403).json({
+          error: 'This account is currently restricted. Please contact +919226615459 on WhatsApp.',
+        });
+        return;
+      }
+      if (!verifySecret(password, customer.salt, customer.passwordHash)) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+
+      const token = issueCustomerToken(customer.id, customer.email);
+      res.json({ token, customer: sanitizeCustomer(customer) });
+    })
+  );
 
   app.post('/api/customer/logout', (req, res) => {
     const authHeader = req.headers.authorization || '';
@@ -624,142 +677,162 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
-  app.get('/api/customer/me', requireCustomer, (req, res) => {
-    const session = verifyCustomerToken(req)!;
-    const db = readDb();
-    const customer = db.customers.find((c) => c.id === session.customerId);
-    if (!customer) {
-      res.status(404).json({ error: 'Account not found.' });
-      return;
-    }
-    const myOrders = db.orders.filter(
-      (o) =>
-        o.customerId === customer.id ||
-        (o.customerEmail && o.customerEmail.toLowerCase() === customer.email.toLowerCase()) ||
-        (o.customerPhone && customer.phone && o.customerPhone.replace(/\D/g, '') === customer.phone.replace(/\D/g, ''))
-    );
-    res.json({ customer: sanitizeCustomer(customer), orders: myOrders });
-  });
+  app.get(
+    '/api/customer/me',
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const session = verifyCustomerToken(req)!;
+      const db = await readDb();
+      const customer = db.customers.find((c) => c.id === session.customerId);
+      if (!customer) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      const myOrders = db.orders.filter(
+        (o) =>
+          o.customerId === customer.id ||
+          (o.customerEmail && o.customerEmail.toLowerCase() === customer.email.toLowerCase()) ||
+          (o.customerPhone && customer.phone && o.customerPhone.replace(/\D/g, '') === customer.phone.replace(/\D/g, ''))
+      );
+      res.json({ customer: sanitizeCustomer(customer), orders: myOrders });
+    })
+  );
 
-  app.put('/api/customer/me', requireCustomer, (req, res) => {
-    const session = verifyCustomerToken(req)!;
-    const db = readDb();
-    const idx = db.customers.findIndex((c) => c.id === session.customerId);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Account not found.' });
-      return;
-    }
-    const { name, phone, address, city, pincode } = req.body || {};
-    db.customers[idx] = {
-      ...db.customers[idx],
-      name: typeof name === 'string' && name.trim() ? name.trim() : db.customers[idx].name,
-      phone: typeof phone === 'string' ? phone.trim() : db.customers[idx].phone,
-      address: typeof address === 'string' ? address.trim() : db.customers[idx].address,
-      city: typeof city === 'string' ? city.trim() : db.customers[idx].city,
-      pincode: typeof pincode === 'string' ? pincode.trim() : db.customers[idx].pincode,
-    };
-    writeDb(db);
-    res.json({ customer: sanitizeCustomer(db.customers[idx]) });
-  });
+  app.put(
+    '/api/customer/me',
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const session = verifyCustomerToken(req)!;
+      const db = await readDb();
+      const idx = db.customers.findIndex((c) => c.id === session.customerId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      const { name, phone, address, city, pincode } = req.body || {};
+      db.customers[idx] = {
+        ...db.customers[idx],
+        name: typeof name === 'string' && name.trim() ? name.trim() : db.customers[idx].name,
+        phone: typeof phone === 'string' ? phone.trim() : db.customers[idx].phone,
+        address: typeof address === 'string' ? address.trim() : db.customers[idx].address,
+        city: typeof city === 'string' ? city.trim() : db.customers[idx].city,
+        pincode: typeof pincode === 'string' ? pincode.trim() : db.customers[idx].pincode,
+      };
+      await writeDb(db, ['customers']);
+      res.json({ customer: sanitizeCustomer(db.customers[idx]) });
+    })
+  );
 
-  app.post('/api/customer/forgot-password', async (req, res) => {
-    const db = readDb();
-    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+  app.post(
+    '/api/customer/forgot-password',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
 
-    if (customer) {
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+      if (customer) {
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+        db.passwordResets = db.passwordResets.filter(
+          (r) => !(r.email === cleanEmail && r.role === 'customer')
+        );
+        db.passwordResets.push({
+          email: cleanEmail,
+          codeHash,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+          role: 'customer',
+        });
+
+        const resetMail = buildForgotPasswordEmail(customer.name, code, false);
+        await sendStudioEmail(db, {
+          to: cleanEmail,
+          subject: resetMail.subject,
+          html: resetMail.html,
+          text: resetMail.text,
+          type: 'password-reset',
+        });
+        appendActivity(db, `Customer password reset requested by ${cleanEmail}`);
+        await writeDb(db, ['passwordResets', 'emailLogs', 'activityLog']);
+      }
+
+      res.json({
+        ok: true,
+        message:
+          'If an account exists for that email, a 6-digit verification code has been sent.',
+      });
+    })
+  );
+
+  app.post(
+    '/api/customer/reset-password',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+      const code = String(req.body?.code || '').trim();
+      const newPassword = String(req.body?.newPassword || '');
+
+      const errs = validatePasswordReset({ email: cleanEmail, code, newPassword });
+      if (errs.length > 0) {
+        res.status(400).json({ error: errs.join(' ') });
+        return;
+      }
+
       const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+      const record = db.passwordResets.find(
+        (r) =>
+          r.email === cleanEmail &&
+          r.role === 'customer' &&
+          r.codeHash === codeHash &&
+          r.expiresAt > Date.now()
+      );
+      if (!record) {
+        res.status(400).json({ error: 'Invalid or expired reset verification code.' });
+        return;
+      }
+
+      const idx = db.customers.findIndex((c) => c.email.toLowerCase() === cleanEmail);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Customer account not found.' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      db.customers[idx].salt = salt;
+      db.customers[idx].passwordHash = hashSecret(newPassword, salt);
       db.passwordResets = db.passwordResets.filter(
         (r) => !(r.email === cleanEmail && r.role === 'customer')
       );
-      db.passwordResets.push({
-        email: cleanEmail,
-        codeHash,
-        expiresAt: Date.now() + 15 * 60 * 1000,
-        role: 'customer',
-      });
 
-      const resetMail = buildForgotPasswordEmail(customer.name, code, false);
+      const changedMail = buildPasswordChangedEmail(db.customers[idx].name);
       await sendStudioEmail(db, {
         to: cleanEmail,
-        subject: resetMail.subject,
-        html: resetMail.html,
-        text: resetMail.text,
-        type: 'password-reset',
+        subject: changedMail.subject,
+        html: changedMail.html,
+        text: changedMail.text,
+        type: 'password-changed',
       });
-      appendActivity(db, `Customer password reset requested by ${cleanEmail}`);
-      writeDb(db);
-    }
-
-    res.json({
-      ok: true,
-      message:
-        'If an account exists for that email, a 6-digit verification code has been sent.',
-    });
-  });
-
-  app.post('/api/customer/reset-password', async (req, res) => {
-    const db = readDb();
-    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-    const code = String(req.body?.code || '').trim();
-    const newPassword = String(req.body?.newPassword || '');
-
-    const errs = validatePasswordReset({ email: cleanEmail, code, newPassword });
-    if (errs.length > 0) {
-      res.status(400).json({ error: errs.join(' ') });
-      return;
-    }
-
-    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
-    const record = db.passwordResets.find(
-      (r) =>
-        r.email === cleanEmail &&
-        r.role === 'customer' &&
-        r.codeHash === codeHash &&
-        r.expiresAt > Date.now()
-    );
-    if (!record) {
-      res.status(400).json({ error: 'Invalid or expired reset verification code.' });
-      return;
-    }
-
-    const idx = db.customers.findIndex((c) => c.email.toLowerCase() === cleanEmail);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Customer account not found.' });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    db.customers[idx].salt = salt;
-    db.customers[idx].passwordHash = hashSecret(newPassword, salt);
-    db.passwordResets = db.passwordResets.filter(
-      (r) => !(r.email === cleanEmail && r.role === 'customer')
-    );
-
-    const changedMail = buildPasswordChangedEmail(db.customers[idx].name);
-    await sendStudioEmail(db, {
-      to: cleanEmail,
-      subject: changedMail.subject,
-      html: changedMail.html,
-      text: changedMail.text,
-      type: 'password-changed',
-    });
-    appendActivity(db, `Customer password reset completed for ${cleanEmail}`);
-    writeDb(db);
-    res.json({ ok: true, message: 'Password updated successfully! You can sign in now.' });
-  });
+      appendActivity(db, `Customer password reset completed for ${cleanEmail}`);
+      await writeDb(db, ['customers', 'passwordResets', 'emailLogs', 'activityLog']);
+      res.json({ ok: true, message: 'Password updated successfully! You can sign in now.' });
+    })
+  );
 
   // ==========================================
   // PRODUCTS API
   // ==========================================
-  app.get('/api/products', (_req, res) => {
-    const db = readDb();
-    res.json(db.products);
-  });
+  app.get(
+    '/api/products',
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      res.json(db.products);
+    })
+  );
 
-  app.post('/api/products', requireAdmin, (req, res) => {
-    const db = readDb();
+  app.post(
+    '/api/products',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
     const payload = req.body as Partial<Product>;
     const errors = validateProductPayload(payload);
     if (errors.length > 0) {
@@ -808,584 +881,668 @@ export function createApiApp(): express.Express {
 
     db.products.unshift(newProduct);
     appendActivity(db, `Added new product: ${newProduct.name}`);
-    writeDb(db);
+    await writeDb(db, ['products', 'activityLog']);
     res.status(201).json(newProduct);
-  });
+  })
+  );
 
-  app.put('/api/products/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const idx = db.products.findIndex((p) => p.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Product not found.' });
-      return;
-    }
-
-    const payload = req.body as Partial<Product>;
-    const merged: Product = {
-      ...db.products[idx],
-      ...payload,
-      specs: {
-        ...db.products[idx].specs,
-        ...(payload.specs || {}),
-      },
-      images: (payload.images ?? db.products[idx].images).filter((u) => u.trim().length > 0).slice(0, 5),
-    };
-
-    const errors = validateProductPayload(merged);
-    if (errors.length > 0) {
-      res.status(400).json({ error: errors.join(' ') });
-      return;
-    }
-
-    if (merged.inStock === false && merged.status === 'Active') {
-      merged.status = 'Out of Stock';
-    } else if (merged.inStock === true && merged.status === 'Out of Stock') {
-      merged.status = 'Active';
-    }
-
-    db.products[idx] = merged;
-    appendActivity(db, `Updated product: ${merged.name}`);
-    writeDb(db);
-    res.json(merged);
-  });
-
-  app.delete('/api/products/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const target = db.products.find((p) => p.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'Product not found.' });
-      return;
-    }
-    db.products = db.products.filter((p) => p.id !== req.params.id);
-    appendActivity(db, `Deleted product: ${target.name}`);
-    writeDb(db);
-    res.json({ ok: true });
-  });
-
-  app.post('/api/products/bulk', requireAdmin, (req, res) => {
-    const db = readDb();
-    const { ids, action, categoryId } = req.body as {
-      ids: string[];
-      action: 'delete' | 'hide' | 'activate' | 'move-category';
-      categoryId?: string;
-    };
-    if (!Array.isArray(ids) || ids.length === 0) {
-      res.status(400).json({ error: 'No products selected.' });
-      return;
-    }
-    const idSet = new Set(ids);
-
-    if (action === 'delete') {
-      db.products = db.products.filter((p) => !idSet.has(p.id));
-      appendActivity(db, `Bulk deleted ${ids.length} product(s)`);
-    } else if (action === 'hide') {
-      db.products = db.products.map((p) => (idSet.has(p.id) ? { ...p, status: 'Hidden' } : p));
-      appendActivity(db, `Hid ${ids.length} product(s) from storefront`);
-    } else if (action === 'activate') {
-      db.products = db.products.map((p) =>
-        idSet.has(p.id) ? { ...p, status: 'Active', inStock: true } : p
-      );
-      appendActivity(db, `Activated ${ids.length} product(s)`);
-    } else if (action === 'move-category' && categoryId) {
-      const cat = db.categories.find((c) => c.id === categoryId);
-      if (cat) {
-        db.products = db.products.map((p) =>
-          idSet.has(p.id)
-            ? {
-                ...p,
-                categoryId: cat.id,
-                categoryName: cat.name,
-                subCategory: cat.name,
-                group: cat.group,
-              }
-            : p
-        );
-        appendActivity(db, `Moved ${ids.length} product(s) to ${cat.name}`);
+  app.put(
+    '/api/products/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const idx = db.products.findIndex((p) => p.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Product not found.' });
+        return;
       }
-    }
 
-    writeDb(db);
-    res.json(db.products);
-  });
+      const payload = req.body as Partial<Product>;
+      const merged: Product = {
+        ...db.products[idx],
+        ...payload,
+        specs: {
+          ...db.products[idx].specs,
+          ...(payload.specs || {}),
+        },
+        images: (payload.images ?? db.products[idx].images).filter((u) => u.trim().length > 0).slice(0, 5),
+      };
+
+      const errors = validateProductPayload(merged);
+      if (errors.length > 0) {
+        res.status(400).json({ error: errors.join(' ') });
+        return;
+      }
+
+      if (merged.inStock === false && merged.status === 'Active') {
+        merged.status = 'Out of Stock';
+      } else if (merged.inStock === true && merged.status === 'Out of Stock') {
+        merged.status = 'Active';
+      }
+
+      db.products[idx] = merged;
+      appendActivity(db, `Updated product: ${merged.name}`);
+      await writeDb(db, ['products', 'activityLog']);
+      res.json(merged);
+    })
+  );
+
+  app.delete(
+    '/api/products/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const target = db.products.find((p) => p.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Product not found.' });
+        return;
+      }
+      db.products = db.products.filter((p) => p.id !== req.params.id);
+      appendActivity(db, `Deleted product: ${target.name}`);
+      await writeDb(db, ['products', 'activityLog']);
+      res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/products/bulk',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { ids, action, categoryId } = req.body as {
+        ids: string[];
+        action: 'delete' | 'hide' | 'activate' | 'move-category';
+        categoryId?: string;
+      };
+      if (!Array.isArray(ids) || ids.length === 0) {
+        res.status(400).json({ error: 'No products selected.' });
+        return;
+      }
+      const idSet = new Set(ids);
+
+      if (action === 'delete') {
+        db.products = db.products.filter((p) => !idSet.has(p.id));
+        appendActivity(db, `Bulk deleted ${ids.length} product(s)`);
+      } else if (action === 'hide') {
+        db.products = db.products.map((p) => (idSet.has(p.id) ? { ...p, status: 'Hidden' } : p));
+        appendActivity(db, `Hid ${ids.length} product(s) from storefront`);
+      } else if (action === 'activate') {
+        db.products = db.products.map((p) =>
+          idSet.has(p.id) ? { ...p, status: 'Active', inStock: true } : p
+        );
+        appendActivity(db, `Activated ${ids.length} product(s)`);
+      } else if (action === 'move-category' && categoryId) {
+        const cat = db.categories.find((c) => c.id === categoryId);
+        if (cat) {
+          db.products = db.products.map((p) =>
+            idSet.has(p.id)
+              ? {
+                  ...p,
+                  categoryId: cat.id,
+                  categoryName: cat.name,
+                  subCategory: cat.name,
+                  group: cat.group,
+                }
+              : p
+          );
+          appendActivity(db, `Moved ${ids.length} product(s) to ${cat.name}`);
+        }
+      }
+
+      await writeDb(db, ['products', 'activityLog']);
+      res.json(db.products);
+    })
+  );
 
   // ==========================================
   // CATEGORY GROUPS & OPEN CATEGORIES API
   // ==========================================
-  app.get('/api/category-groups', (_req, res) => {
-    const db = readDb();
-    res.json(db.categoryGroups);
-  });
+  app.get(
+    '/api/category-groups',
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      res.json(db.categoryGroups);
+    })
+  );
 
-  app.post('/api/category-groups', requireAdmin, (req, res) => {
-    const db = readDb();
-    const { name, subtitle, description, image } = req.body as Partial<CategoryGroupItem>;
-    const cleanName = name?.trim();
-    if (!cleanName) {
-      res.status(400).json({ error: 'Category group name is required.' });
-      return;
-    }
-    if (db.categoryGroups.some((g) => g.name.toLowerCase() === cleanName.toLowerCase())) {
-      res.status(409).json({ error: `Category group "${cleanName}" already exists.` });
-      return;
-    }
-    const baseSlug = slugify(cleanName) || `group-${Date.now()}`;
-    const uniqueSlug = db.categoryGroups.some((g) => g.slug === baseSlug)
-      ? `${baseSlug}-${Date.now().toString().slice(-3)}`
-      : baseSlug;
+  app.post(
+    '/api/category-groups',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { name, subtitle, description, image } = req.body as Partial<CategoryGroupItem>;
+      const cleanName = name?.trim();
+      if (!cleanName) {
+        res.status(400).json({ error: 'Category group name is required.' });
+        return;
+      }
+      if (db.categoryGroups.some((g) => g.name.toLowerCase() === cleanName.toLowerCase())) {
+        res.status(409).json({ error: `Category group "${cleanName}" already exists.` });
+        return;
+      }
+      const baseSlug = slugify(cleanName) || `group-${Date.now()}`;
+      const uniqueSlug = db.categoryGroups.some((g) => g.slug === baseSlug)
+        ? `${baseSlug}-${Date.now().toString().slice(-3)}`
+        : baseSlug;
 
-    const created: CategoryGroupItem = {
-      id: `grp-${Date.now()}`,
-      name: cleanName,
-      slug: uniqueSlug,
-      subtitle: subtitle?.trim() || 'Handcrafted Studio Collection',
-      description:
-        description?.trim() || `Explore handmade creations & supplies under ${cleanName}.`,
-      image: image?.trim() || db.siteContent.heroImage,
-    };
-    db.categoryGroups.push(created);
-    appendActivity(db, `Created category group: ${created.name}`);
-    writeDb(db);
-    res.status(201).json(created);
-  });
+      const created: CategoryGroupItem = {
+        id: `grp-${Date.now()}`,
+        name: cleanName,
+        slug: uniqueSlug,
+        subtitle: subtitle?.trim() || 'Handcrafted Studio Collection',
+        description:
+          description?.trim() || `Explore handmade creations & supplies under ${cleanName}.`,
+        image: image?.trim() || db.siteContent.heroImage,
+      };
+      db.categoryGroups.push(created);
+      appendActivity(db, `Created category group: ${created.name}`);
+      await writeDb(db, ['categoryGroups', 'activityLog']);
+      res.status(201).json(created);
+    })
+  );
 
-  app.put('/api/category-groups/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const idx = db.categoryGroups.findIndex((g) => g.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Category group not found.' });
-      return;
-    }
-    const current = db.categoryGroups[idx];
-    const nextName = req.body.name ? String(req.body.name).trim() : current.name;
-    if (!nextName) {
-      res.status(400).json({ error: 'Category group name cannot be empty.' });
-      return;
-    }
-    if (
-      db.categoryGroups.some(
-        (g) => g.id !== current.id && g.name.toLowerCase() === nextName.toLowerCase()
-      )
-    ) {
-      res.status(409).json({ error: `Category group "${nextName}" already exists.` });
-      return;
-    }
-    const nextSlug = req.body.name ? slugify(nextName) || current.slug : current.slug;
-    const updated: CategoryGroupItem = {
-      ...current,
-      name: nextName,
-      slug: nextSlug,
-      subtitle:
-        req.body.subtitle !== undefined ? String(req.body.subtitle).trim() : current.subtitle,
-      description:
-        req.body.description !== undefined
-          ? String(req.body.description).trim()
-          : current.description,
-      image: req.body.image ? String(req.body.image).trim() : current.image,
-    };
-    db.categoryGroups[idx] = updated;
+  app.put(
+    '/api/category-groups/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const idx = db.categoryGroups.findIndex((g) => g.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Category group not found.' });
+        return;
+      }
+      const current = db.categoryGroups[idx];
+      const nextName = req.body.name ? String(req.body.name).trim() : current.name;
+      if (!nextName) {
+        res.status(400).json({ error: 'Category group name cannot be empty.' });
+        return;
+      }
+      if (
+        db.categoryGroups.some(
+          (g) => g.id !== current.id && g.name.toLowerCase() === nextName.toLowerCase()
+        )
+      ) {
+        res.status(409).json({ error: `Category group "${nextName}" already exists.` });
+        return;
+      }
+      const nextSlug = req.body.name ? slugify(nextName) || current.slug : current.slug;
+      const updated: CategoryGroupItem = {
+        ...current,
+        name: nextName,
+        slug: nextSlug,
+        subtitle:
+          req.body.subtitle !== undefined ? String(req.body.subtitle).trim() : current.subtitle,
+        description:
+          req.body.description !== undefined
+            ? String(req.body.description).trim()
+            : current.description,
+        image: req.body.image ? String(req.body.image).trim() : current.image,
+      };
+      db.categoryGroups[idx] = updated;
 
-    if (current.name !== updated.name) {
-      db.categories = db.categories.map((c) =>
-        c.group === current.name ? { ...c, group: updated.name } : c
-      );
+      if (current.name !== updated.name) {
+        db.categories = db.categories.map((c) =>
+          c.group === current.name ? { ...c, group: updated.name } : c
+        );
+        db.products = db.products.map((p) =>
+          p.group === current.name ? { ...p, group: updated.name } : p
+        );
+      }
+      if (updated.id === 'grp-finished') {
+        db.siteContent.finishedCategoryTitle = updated.name;
+        db.siteContent.finishedCategoryDesc = updated.description;
+        if (updated.image) db.siteContent.finishedCategoryImage = updated.image;
+      } else if (updated.id === 'grp-raw') {
+        db.siteContent.rawCategoryTitle = updated.name;
+        db.siteContent.rawCategoryDesc = updated.description;
+        if (updated.image) db.siteContent.rawCategoryImage = updated.image;
+      }
+
+      appendActivity(db, `Updated category group "${current.name}" → "${updated.name}"`);
+      await writeDb(db, ['categoryGroups', 'categories', 'products', 'siteContent', 'activityLog']);
+      res.json(updated);
+    })
+  );
+
+  app.delete(
+    '/api/category-groups/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const target = db.categoryGroups.find((g) => g.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Category group not found.' });
+        return;
+      }
+      const assignedCategories = db.categories.filter((c) => c.group === target.name);
+      if (assignedCategories.length > 0) {
+        res.status(400).json({
+          error: `Cannot delete "${target.name}" while ${assignedCategories.length} category(s) belong to it. Reassign or delete those categories first.`,
+        });
+        return;
+      }
+      db.categoryGroups = db.categoryGroups.filter((g) => g.id !== req.params.id);
+      appendActivity(db, `Deleted category group: ${target.name}`);
+      await writeDb(db, ['categoryGroups', 'activityLog']);
+      res.json({ ok: true });
+    })
+  );
+
+  app.get(
+    '/api/categories',
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      res.json(db.categories);
+    })
+  );
+
+  app.post(
+    '/api/categories',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { name, group, description, image } = req.body as Partial<Category>;
+      if (!name || !name.trim()) {
+        res.status(400).json({ error: 'Category name is required.' });
+        return;
+      }
+      const cleanName = name.trim();
+      const cleanGroup = group && group.trim() ? group.trim() : db.categoryGroups[0]?.name || 'Finished Products';
+      const baseSlug = slugify(cleanName) || `cat-${Date.now()}`;
+      const uniqueSlug = db.categories.some((c) => c.slug === baseSlug)
+        ? `${baseSlug}-${Date.now().toString().slice(-3)}`
+        : baseSlug;
+
+      const newCat: Category = {
+        id: `cat-${Date.now()}`,
+        name: cleanName,
+        slug: uniqueSlug,
+        group: cleanGroup,
+        description: description?.trim() || `Explore handmade ${cleanName.toLowerCase()} creations.`,
+        image: image?.trim() || db.siteContent.heroImage,
+      };
+      db.categories.push(newCat);
+      if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
+        db.categoryGroups.push({
+          id: `grp-${Date.now()}`,
+          name: cleanGroup,
+          slug: slugify(cleanGroup) || `group-${Date.now()}`,
+          subtitle: 'Curated Studio Collection',
+          description: `Explore creations and supplies under ${cleanGroup}.`,
+          image: newCat.image,
+        });
+      }
+      appendActivity(db, `Created category: ${newCat.name} (${newCat.group})`);
+      await writeDb(db, ['categories', 'categoryGroups', 'activityLog']);
+      res.status(201).json(newCat);
+    })
+  );
+
+  app.put(
+    '/api/categories/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const idx = db.categories.findIndex((c) => c.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Category not found.' });
+        return;
+      }
+      const oldName = db.categories[idx].name;
+      const cleanGroup = req.body.group ? String(req.body.group).trim() : db.categories[idx].group;
+      const updated: Category = {
+        ...db.categories[idx],
+        ...req.body,
+        name: req.body.name ? String(req.body.name).trim() : db.categories[idx].name,
+        group: cleanGroup,
+        slug: req.body.name ? slugify(req.body.name) : db.categories[idx].slug,
+      };
+      db.categories[idx] = updated;
+      if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
+        db.categoryGroups.push({
+          id: `grp-${Date.now()}`,
+          name: cleanGroup,
+          slug: slugify(cleanGroup) || `group-${Date.now()}`,
+          subtitle: 'Curated Studio Collection',
+          description: `Explore creations and supplies under ${cleanGroup}.`,
+          image: updated.image || db.siteContent.heroImage,
+        });
+      }
       db.products = db.products.map((p) =>
-        p.group === current.name ? { ...p, group: updated.name } : p
+        p.categoryId === updated.id
+          ? { ...p, categoryName: updated.name, subCategory: updated.name, group: updated.group }
+          : p
       );
-    }
-    if (updated.id === 'grp-finished') {
-      db.siteContent.finishedCategoryTitle = updated.name;
-      db.siteContent.finishedCategoryDesc = updated.description;
-      if (updated.image) db.siteContent.finishedCategoryImage = updated.image;
-    } else if (updated.id === 'grp-raw') {
-      db.siteContent.rawCategoryTitle = updated.name;
-      db.siteContent.rawCategoryDesc = updated.description;
-      if (updated.image) db.siteContent.rawCategoryImage = updated.image;
-    }
+      appendActivity(db, `Updated category "${oldName}" → "${updated.name}"`);
+      await writeDb(db, ['categories', 'categoryGroups', 'products', 'activityLog']);
+      res.json(updated);
+    })
+  );
 
-    appendActivity(db, `Updated category group "${current.name}" → "${updated.name}"`);
-    writeDb(db);
-    res.json(updated);
-  });
-
-  app.delete('/api/category-groups/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const target = db.categoryGroups.find((g) => g.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'Category group not found.' });
-      return;
-    }
-    const assignedCategories = db.categories.filter((c) => c.group === target.name);
-    if (assignedCategories.length > 0) {
-      res.status(400).json({
-        error: `Cannot delete "${target.name}" while ${assignedCategories.length} category(s) belong to it. Reassign or delete those categories first.`,
-      });
-      return;
-    }
-    db.categoryGroups = db.categoryGroups.filter((g) => g.id !== req.params.id);
-    appendActivity(db, `Deleted category group: ${target.name}`);
-    writeDb(db);
-    res.json({ ok: true });
-  });
-
-  app.get('/api/categories', (_req, res) => {
-    const db = readDb();
-    res.json(db.categories);
-  });
-
-  app.post('/api/categories', requireAdmin, (req, res) => {
-    const db = readDb();
-    const { name, group, description, image } = req.body as Partial<Category>;
-    if (!name || !name.trim()) {
-      res.status(400).json({ error: 'Category name is required.' });
-      return;
-    }
-    const cleanName = name.trim();
-    const cleanGroup = group && group.trim() ? group.trim() : db.categoryGroups[0]?.name || 'Finished Products';
-    const baseSlug = slugify(cleanName) || `cat-${Date.now()}`;
-    const uniqueSlug = db.categories.some((c) => c.slug === baseSlug)
-      ? `${baseSlug}-${Date.now().toString().slice(-3)}`
-      : baseSlug;
-
-    const newCat: Category = {
-      id: `cat-${Date.now()}`,
-      name: cleanName,
-      slug: uniqueSlug,
-      group: cleanGroup,
-      description: description?.trim() || `Explore handmade ${cleanName.toLowerCase()} creations.`,
-      image: image?.trim() || db.siteContent.heroImage,
-    };
-    db.categories.push(newCat);
-    if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
-      db.categoryGroups.push({
-        id: `grp-${Date.now()}`,
-        name: cleanGroup,
-        slug: slugify(cleanGroup) || `group-${Date.now()}`,
-        subtitle: 'Curated Studio Collection',
-        description: `Explore creations and supplies under ${cleanGroup}.`,
-        image: newCat.image,
-      });
-    }
-    appendActivity(db, `Created category: ${newCat.name} (${newCat.group})`);
-    writeDb(db);
-    res.status(201).json(newCat);
-  });
-
-  app.put('/api/categories/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const idx = db.categories.findIndex((c) => c.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Category not found.' });
-      return;
-    }
-    const oldName = db.categories[idx].name;
-    const cleanGroup = req.body.group ? String(req.body.group).trim() : db.categories[idx].group;
-    const updated: Category = {
-      ...db.categories[idx],
-      ...req.body,
-      name: req.body.name ? String(req.body.name).trim() : db.categories[idx].name,
-      group: cleanGroup,
-      slug: req.body.name ? slugify(req.body.name) : db.categories[idx].slug,
-    };
-    db.categories[idx] = updated;
-    if (!db.categoryGroups.some((g) => g.name.toLowerCase() === cleanGroup.toLowerCase())) {
-      db.categoryGroups.push({
-        id: `grp-${Date.now()}`,
-        name: cleanGroup,
-        slug: slugify(cleanGroup) || `group-${Date.now()}`,
-        subtitle: 'Curated Studio Collection',
-        description: `Explore creations and supplies under ${cleanGroup}.`,
-        image: updated.image || db.siteContent.heroImage,
-      });
-    }
-    db.products = db.products.map((p) =>
-      p.categoryId === updated.id
-        ? { ...p, categoryName: updated.name, subCategory: updated.name, group: updated.group }
-        : p
-    );
-    appendActivity(db, `Updated category "${oldName}" → "${updated.name}"`);
-    writeDb(db);
-    res.json(updated);
-  });
-
-  app.delete('/api/categories/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const target = db.categories.find((c) => c.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'Category not found.' });
-      return;
-    }
-    db.categories = db.categories.filter((c) => c.id !== req.params.id);
-    db.products = db.products.map((p) =>
-      p.categoryId === req.params.id
-        ? { ...p, categoryId: 'uncategorized', categoryName: 'Uncategorized', subCategory: 'Uncategorized' }
-        : p
-    );
-    appendActivity(db, `Deleted category: ${target.name}`);
-    writeDb(db);
-    res.json({ ok: true });
-  });
+  app.delete(
+    '/api/categories/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const target = db.categories.find((c) => c.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Category not found.' });
+        return;
+      }
+      db.categories = db.categories.filter((c) => c.id !== req.params.id);
+      db.products = db.products.map((p) =>
+        p.categoryId === req.params.id
+          ? { ...p, categoryId: 'uncategorized', categoryName: 'Uncategorized', subCategory: 'Uncategorized' }
+          : p
+      );
+      appendActivity(db, `Deleted category: ${target.name}`);
+      await writeDb(db, ['categories', 'products', 'activityLog']);
+      res.json({ ok: true });
+    })
+  );
 
   // ==========================================
   // ORDERS API (with automated Resend Emails)
   // ==========================================
-  app.post('/api/orders', async (req, res) => {
-    const db = readDb();
-    const custSession = verifyCustomerToken(req);
-    const {
-      items,
-      customerName,
-      customerPhone,
-      customerEmail,
-      shippingAddress,
-      whatsappMessage,
-      deviceType,
-    } = req.body as Partial<Order>;
+  app.post(
+    '/api/orders',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const custSession = verifyCustomerToken(req);
+      const {
+        items,
+        customerName,
+        customerPhone,
+        customerEmail,
+        shippingAddress,
+        whatsappMessage,
+        deviceType,
+      } = req.body as Partial<Order>;
 
-    if (!Array.isArray(items) || items.length === 0) {
-      res.status(400).json({ error: 'At least one item is required to place an order.' });
-      return;
-    }
+      if (!Array.isArray(items) || items.length === 0) {
+        res.status(400).json({ error: 'At least one item is required to place an order.' });
+        return;
+      }
 
-    const totalAmount = items.reduce(
-      (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
-      0
-    );
+      const totalAmount = items.reduce(
+        (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+        0
+      );
 
-    const signedInCust = custSession
-      ? db.customers.find((c) => c.id === custSession.customerId)
-      : undefined;
+      const signedInCust = custSession
+        ? db.customers.find((c) => c.id === custSession.customerId)
+        : undefined;
 
-    const newOrder: Order = {
-      id: `ord-${Date.now()}`,
-      orderNumber: generateOrderNumber(db.orders.length),
-      createdAt: new Date().toISOString(),
-      customerId: signedInCust?.id,
-      customerName: customerName?.trim() || signedInCust?.name || 'WhatsApp Customer',
-      customerPhone: customerPhone?.trim() || signedInCust?.phone || '',
-      customerEmail: customerEmail?.trim() || signedInCust?.email || '',
-      shippingAddress:
-        shippingAddress?.trim() ||
-        (signedInCust?.address
-          ? `${signedInCust.address}, ${signedInCust.city} ${signedInCust.pincode}`.trim()
-          : ''),
-      items,
-      totalAmount,
-      status: 'New',
-      deviceType: deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
-      whatsappMessage: whatsappMessage || '',
-      internalNotes: '',
-    };
+      const newOrder: Order = {
+        id: `ord-${Date.now()}`,
+        orderNumber: generateOrderNumber(db.orders.length),
+        createdAt: new Date().toISOString(),
+        customerId: signedInCust?.id,
+        customerName: customerName?.trim() || signedInCust?.name || 'WhatsApp Customer',
+        customerPhone: customerPhone?.trim() || signedInCust?.phone || '',
+        customerEmail: customerEmail?.trim() || signedInCust?.email || '',
+        shippingAddress:
+          shippingAddress?.trim() ||
+          (signedInCust?.address
+            ? `${signedInCust.address}, ${signedInCust.city} ${signedInCust.pincode}`.trim()
+            : ''),
+        items,
+        totalAmount,
+        status: 'New',
+        deviceType: deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
+        whatsappMessage: whatsappMessage || '',
+        internalNotes: '',
+      };
 
-    if (signedInCust) {
-      signedInCust.lastOrderAt = newOrder.createdAt;
-    }
+      if (signedInCust) {
+        signedInCust.lastOrderAt = newOrder.createdAt;
+      }
 
-    db.orders.unshift(newOrder);
-    appendActivity(
-      db,
-      `New WhatsApp order intent ${newOrder.orderNumber} (₹${newOrder.totalAmount})`
-    );
+      db.orders.unshift(newOrder);
+      appendActivity(
+        db,
+        `New WhatsApp order intent ${newOrder.orderNumber} (₹${newOrder.totalAmount})`
+      );
 
-    const confMail = buildOrderConfirmationEmail(newOrder);
-    if (newOrder.customerEmail) {
+      const confMail = buildOrderConfirmationEmail(newOrder);
+      if (newOrder.customerEmail) {
+        await sendStudioEmail(db, {
+          to: newOrder.customerEmail,
+          subject: confMail.subject,
+          html: confMail.html,
+          text: confMail.text,
+          type: 'order-confirmation',
+        });
+      }
       await sendStudioEmail(db, {
-        to: newOrder.customerEmail,
-        subject: confMail.subject,
+        to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
+        subject: `[Studio Alert] ${confMail.subject}`,
         html: confMail.html,
         text: confMail.text,
         type: 'order-confirmation',
       });
-    }
-    await sendStudioEmail(db, {
-      to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
-      subject: `[Studio Alert] ${confMail.subject}`,
-      html: confMail.html,
-      text: confMail.text,
-      type: 'order-confirmation',
-    });
 
-    writeDb(db);
-    res.status(201).json(newOrder);
-  });
+      const orderSlices: DbSlice[] = signedInCust
+        ? ['orders', 'customers', 'emailLogs', 'activityLog']
+        : ['orders', 'emailLogs', 'activityLog'];
+      await writeDb(db, orderSlices);
+      res.status(201).json(newOrder);
+    })
+  );
 
-  app.get('/api/orders', requireAdmin, (_req, res) => {
-    const db = readDb();
-    res.json(db.orders);
-  });
+  app.get(
+    '/api/orders',
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      res.json(db.orders);
+    })
+  );
 
-  app.put('/api/orders/:id', requireAdmin, async (req, res) => {
-    const db = readDb();
-    const idx = db.orders.findIndex((o) => o.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Order not found.' });
-      return;
-    }
-    const previousStatus = db.orders[idx].status;
-    db.orders[idx] = { ...db.orders[idx], ...req.body };
-    const updatedOrder = db.orders[idx];
+  app.put(
+    '/api/orders/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const idx = db.orders.findIndex((o) => o.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      const previousStatus = db.orders[idx].status;
+      db.orders[idx] = { ...db.orders[idx], ...req.body };
+      const updatedOrder = db.orders[idx];
 
-    appendActivity(db, `Updated order ${updatedOrder.orderNumber} → ${updatedOrder.status}`);
+      appendActivity(db, `Updated order ${updatedOrder.orderNumber} → ${updatedOrder.status}`);
 
-    if (
-      updatedOrder.customerEmail &&
-      (req.body.status !== undefined && req.body.status !== previousStatus || req.body.sendEmail)
-    ) {
-      const statusMail = buildOrderStatusEmail(updatedOrder);
-      await sendStudioEmail(db, {
-        to: updatedOrder.customerEmail,
-        subject: statusMail.subject,
-        html: statusMail.html,
-        text: statusMail.text,
-        type: 'order-status',
-      });
-    }
+      if (
+        updatedOrder.customerEmail &&
+        ((req.body.status !== undefined && req.body.status !== previousStatus) || req.body.sendEmail)
+      ) {
+        const statusMail = buildOrderStatusEmail(updatedOrder);
+        await sendStudioEmail(db, {
+          to: updatedOrder.customerEmail,
+          subject: statusMail.subject,
+          html: statusMail.html,
+          text: statusMail.text,
+          type: 'order-status',
+        });
+      }
 
-    writeDb(db);
-    res.json(updatedOrder);
-  });
+      await writeDb(db, ['orders', 'emailLogs', 'activityLog']);
+      res.json(updatedOrder);
+    })
+  );
 
-  app.delete('/api/orders/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const target = db.orders.find((o) => o.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'Order not found.' });
-      return;
-    }
-    db.orders = db.orders.filter((o) => o.id !== req.params.id);
-    appendActivity(db, `Deleted order ${target.orderNumber}`);
-    writeDb(db);
-    res.json({ ok: true });
-  });
+  app.delete(
+    '/api/orders/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const target = db.orders.find((o) => o.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      db.orders = db.orders.filter((o) => o.id !== req.params.id);
+      appendActivity(db, `Deleted order ${target.orderNumber}`);
+      await writeDb(db, ['orders', 'activityLog']);
+      res.json({ ok: true });
+    })
+  );
 
   // ==========================================
   // ADMIN CUSTOMER MANAGEMENT API
   // ==========================================
-  app.get('/api/admin/customers', requireAdmin, (_req, res) => {
-    const db = readDb();
-    const enriched = db.customers.map((c) => {
-      const custOrders = db.orders.filter(
-        (o) =>
-          o.customerId === c.id ||
-          (o.customerEmail && o.customerEmail.toLowerCase() === c.email.toLowerCase()) ||
-          (o.customerPhone && c.phone && o.customerPhone.replace(/\D/g, '') === c.phone.replace(/\D/g, ''))
-      );
-      const totalSpent = custOrders
-        .filter((o) => o.status !== 'Cancelled')
-        .reduce((sum, o) => sum + o.totalAmount, 0);
-      return {
-        ...sanitizeCustomer(c),
-        orderCount: custOrders.length,
-        totalSpent,
-        orders: custOrders,
-      };
-    });
-    res.json(enriched);
-  });
+  app.get(
+    '/api/admin/customers',
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      const enriched = db.customers.map((c) => {
+        const custOrders = db.orders.filter(
+          (o) =>
+            o.customerId === c.id ||
+            (o.customerEmail && o.customerEmail.toLowerCase() === c.email.toLowerCase()) ||
+            (o.customerPhone && c.phone && o.customerPhone.replace(/\D/g, '') === c.phone.replace(/\D/g, ''))
+        );
+        const totalSpent = custOrders
+          .filter((o) => o.status !== 'Cancelled')
+          .reduce((sum, o) => sum + o.totalAmount, 0);
+        return {
+          ...sanitizeCustomer(c),
+          orderCount: custOrders.length,
+          totalSpent,
+          orders: custOrders,
+        };
+      });
+      res.json(enriched);
+    })
+  );
 
-  app.put('/api/admin/customers/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const idx = db.customers.findIndex((c) => c.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Customer not found.' });
-      return;
-    }
-    const allowedPatch: Partial<StoredCustomer> = {};
-    if (typeof req.body.name === 'string') allowedPatch.name = req.body.name.trim();
-    if (typeof req.body.phone === 'string') allowedPatch.phone = req.body.phone.trim();
-    if (typeof req.body.address === 'string') allowedPatch.address = req.body.address.trim();
-    if (typeof req.body.city === 'string') allowedPatch.city = req.body.city.trim();
-    if (typeof req.body.pincode === 'string') allowedPatch.pincode = req.body.pincode.trim();
-    if (typeof req.body.notes === 'string') allowedPatch.notes = req.body.notes.trim();
-    if (req.body.status === 'Active' || req.body.status === 'Blocked') {
-      allowedPatch.status = req.body.status;
-    }
+  app.put(
+    '/api/admin/customers/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const idx = db.customers.findIndex((c) => c.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Customer not found.' });
+        return;
+      }
+      const allowedPatch: Partial<StoredCustomer> = {};
+      if (typeof req.body.name === 'string') allowedPatch.name = req.body.name.trim();
+      if (typeof req.body.phone === 'string') allowedPatch.phone = req.body.phone.trim();
+      if (typeof req.body.address === 'string') allowedPatch.address = req.body.address.trim();
+      if (typeof req.body.city === 'string') allowedPatch.city = req.body.city.trim();
+      if (typeof req.body.pincode === 'string') allowedPatch.pincode = req.body.pincode.trim();
+      if (typeof req.body.notes === 'string') allowedPatch.notes = req.body.notes.trim();
+      if (req.body.status === 'Active' || req.body.status === 'Blocked') {
+        allowedPatch.status = req.body.status;
+      }
 
-    db.customers[idx] = { ...db.customers[idx], ...allowedPatch };
-    appendActivity(db, `Updated customer profile: ${db.customers[idx].name}`);
-    writeDb(db);
-    res.json(sanitizeCustomer(db.customers[idx]));
-  });
+      db.customers[idx] = { ...db.customers[idx], ...allowedPatch };
+      appendActivity(db, `Updated customer profile: ${db.customers[idx].name}`);
+      await writeDb(db, ['customers', 'activityLog']);
+      res.json(sanitizeCustomer(db.customers[idx]));
+    })
+  );
 
-  app.delete('/api/admin/customers/:id', requireAdmin, (req, res) => {
-    const db = readDb();
-    const target = db.customers.find((c) => c.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'Customer not found.' });
-      return;
-    }
-    db.customers = db.customers.filter((c) => c.id !== req.params.id);
-    appendActivity(db, `Deleted customer account: ${target.name}`);
-    writeDb(db);
-    res.json({ ok: true });
-  });
+  app.delete(
+    '/api/admin/customers/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const target = db.customers.find((c) => c.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Customer not found.' });
+        return;
+      }
+      db.customers = db.customers.filter((c) => c.id !== req.params.id);
+      appendActivity(db, `Deleted customer account: ${target.name}`);
+      await writeDb(db, ['customers', 'activityLog']);
+      res.json({ ok: true });
+    })
+  );
 
-  app.post('/api/admin/customers/:id/email', requireAdmin, async (req, res) => {
-    const db = readDb();
-    const customer = db.customers.find((c) => c.id === req.params.id);
-    if (!customer) {
-      res.status(404).json({ error: 'Customer not found.' });
-      return;
-    }
-    const subject = String(req.body?.subject || '').trim();
-    const message = String(req.body?.message || '').trim();
-    if (!subject || !message) {
-      res.status(400).json({ error: 'Subject and message body are required.' });
-      return;
-    }
+  app.post(
+    '/api/admin/customers/:id/email',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const customer = db.customers.find((c) => c.id === req.params.id);
+      if (!customer) {
+        res.status(404).json({ error: 'Customer not found.' });
+        return;
+      }
+      const subject = String(req.body?.subject || '').trim();
+      const message = String(req.body?.message || '').trim();
+      if (!subject || !message) {
+        res.status(400).json({ error: 'Subject and message body are required.' });
+        return;
+      }
 
-    const safeBody = message
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br/>');
+      const safeBody = message
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>');
 
-    const html = `<div style="font-family:Arial,sans-serif;padding:24px;background:#FCF8FA;">
-      <div style="max-width:580px;margin:0 auto;background:#fff;border:1px solid #EBDCE6;border-radius:14px;overflow:hidden;">
-        <div style="background:#4A154B;color:#fff;padding:22px 26px;">
-          <p style="margin:0;color:#E5CE8E;font-size:11px;letter-spacing:2px;text-transform:uppercase;">Kartiki ResinArt Studio</p>
-          <h2 style="margin:6px 0 0;font-family:Georgia,serif;">${subject.replace(/</g, '&lt;')}</h2>
+      const html = `<div style="font-family:Arial,sans-serif;padding:24px;background:#FCF8FA;">
+        <div style="max-width:580px;margin:0 auto;background:#fff;border:1px solid #EBDCE6;border-radius:14px;overflow:hidden;">
+          <div style="background:#4A154B;color:#fff;padding:22px 26px;">
+            <p style="margin:0;color:#E5CE8E;font-size:11px;letter-spacing:2px;text-transform:uppercase;">Kartiki ResinArt Studio</p>
+            <h2 style="margin:6px 0 0;font-family:Georgia,serif;">${subject.replace(/</g, '&lt;')}</h2>
+          </div>
+          <div style="padding:24px 26px;font-size:14px;line-height:1.6;color:#241426;">
+            <p>Hi <strong>${customer.name.replace(/</g, '&lt;')}</strong>,</p>
+            <p>${safeBody}</p>
+            <p style="margin-top:20px;color:#6B576D;font-size:12px;">Warm regards,<br/>Kartiki ResinArt Studio · +919226615459</p>
+          </div>
         </div>
-        <div style="padding:24px 26px;font-size:14px;line-height:1.6;color:#241426;">
-          <p>Hi <strong>${customer.name.replace(/</g, '&lt;')}</strong>,</p>
-          <p>${safeBody}</p>
-          <p style="margin-top:20px;color:#6B576D;font-size:12px;">Warm regards,<br/>Kartiki ResinArt Studio · +919226615459</p>
-        </div>
-      </div>
-    </div>`;
+      </div>`;
 
-    const log = await sendStudioEmail(db, {
-      to: customer.email,
-      subject,
-      html,
-      text: `Hi ${customer.name},\n\n${message}\n\nKartiki ResinArt Studio (+919226615459)`,
-      type: 'custom-admin',
-    });
-    appendActivity(db, `Sent studio email "${subject}" to ${customer.email}`);
-    writeDb(db);
-    res.json(log);
-  });
+      const log = await sendStudioEmail(db, {
+        to: customer.email,
+        subject,
+        html,
+        text: `Hi ${customer.name},\n\n${message}\n\nKartiki ResinArt Studio (+919226615459)`,
+        type: 'custom-admin',
+      });
+      appendActivity(db, `Sent studio email "${subject}" to ${customer.email}`);
+      await writeDb(db, ['emailLogs', 'activityLog']);
+      res.json(log);
+    })
+  );
 
   // ==========================================
   // SITE CONTENT / OFFERS / LIVE EDIT CMS API
   // ==========================================
-  app.get('/api/site-content', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('CDN-Cache-Control', 'no-store');
-    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
-    const db = readDb();
-    res.json(db.siteContent);
-  });
+  app.get(
+    '/api/site-content',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('CDN-Cache-Control', 'no-store');
+      res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
+      const db = await readDb();
+      res.json(db.siteContent);
+    })
+  );
 
-  app.put('/api/site-content', requireAdmin, (req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('CDN-Cache-Control', 'no-store');
-    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
-    const db = readDb();
-    db.siteContent = { ...db.siteContent, ...req.body };
-    appendActivity(db, 'Updated website content, offers & branding');
-    writeDb(db);
-    res.json(db.siteContent);
-  });
+  app.put(
+    '/api/site-content',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('CDN-Cache-Control', 'no-store');
+      res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
+      const db = await readDb();
+      db.siteContent = { ...db.siteContent, ...req.body };
+      appendActivity(db, 'Updated website content, offers & branding');
+      await writeDb(db, ['siteContent', 'activityLog']);
+      res.json(db.siteContent);
+    })
+  );
 
   // ==========================================
   // CLOUDINARY MEDIA UPLOAD API (Images + Videos into kartiki-resinart/*)
@@ -1509,145 +1666,183 @@ export function createApiApp(): express.Express {
   // ==========================================
   // CONTACT INQUIRIES, RESTOCK & ADMIN OVERVIEW
   // ==========================================
-  app.post('/api/contact', async (req, res) => {
-    const db = readDb();
-    const { name, phone, email, message } = req.body as Partial<ContactMessage>;
-    if (!name?.trim() || !phone?.trim() || !message?.trim()) {
-      res.status(400).json({ error: 'Name, phone, and message are required.' });
-      return;
-    }
-    const newMsg: ContactMessage = {
-      id: `msg-${Date.now()}`,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email?.trim() || '',
-      message: message.trim(),
-      createdAt: new Date().toISOString(),
-      read: false,
-    };
-    db.messages.unshift(newMsg);
-    appendActivity(db, `Received contact inquiry from ${newMsg.name}`);
+  app.post(
+    '/api/contact',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { name, phone, email, message } = req.body as Partial<ContactMessage>;
+      if (!name?.trim() || !phone?.trim() || !message?.trim()) {
+        res.status(400).json({ error: 'Name, phone, and message are required.' });
+        return;
+      }
+      const newMsg: ContactMessage = {
+        id: `msg-${Date.now()}`,
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email?.trim() || '',
+        message: message.trim(),
+        createdAt: new Date().toISOString(),
+        read: false,
+      };
+      db.messages.unshift(newMsg);
+      appendActivity(db, `Received contact inquiry from ${newMsg.name}`);
 
-    const inquiryMail = buildContactInquiryEmail({
-      name: newMsg.name,
-      phone: newMsg.phone,
-      email: newMsg.email,
-      message: newMsg.message,
-    });
-    await sendStudioEmail(db, {
-      to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
-      subject: inquiryMail.subject,
-      html: inquiryMail.html,
-      text: inquiryMail.text,
-      type: 'contact-inquiry',
-    });
+      const inquiryMail = buildContactInquiryEmail({
+        name: newMsg.name,
+        phone: newMsg.phone,
+        email: newMsg.email,
+        message: newMsg.message,
+      });
+      await sendStudioEmail(db, {
+        to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
+        subject: inquiryMail.subject,
+        html: inquiryMail.html,
+        text: inquiryMail.text,
+        type: 'contact-inquiry',
+      });
 
-    writeDb(db);
-    res.status(201).json(newMsg);
-  });
+      await writeDb(db, ['messages', 'emailLogs', 'activityLog']);
+      res.status(201).json(newMsg);
+    })
+  );
 
-  app.post('/api/notify-stock', (req, res) => {
-    const db = readDb();
-    const { productId, productName, contact } = req.body as Partial<StockNotification>;
-    if (!productId || !contact?.trim()) {
-      res.status(400).json({ error: 'Phone or email is required for restock alerts.' });
-      return;
-    }
-    const entry: StockNotification = {
-      id: `stk-${Date.now()}`,
-      productId,
-      productName: productName || 'Product',
-      contact: contact.trim(),
-      createdAt: new Date().toISOString(),
-    };
-    db.stockNotifications.unshift(entry);
-    appendActivity(db, `Restock alert requested for ${entry.productName}`);
-    writeDb(db);
-    res.status(201).json(entry);
-  });
+  app.post(
+    '/api/notify-stock',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const { productId, productName, contact } = req.body as Partial<StockNotification>;
+      if (!productId || !contact?.trim()) {
+        res.status(400).json({ error: 'Phone or email is required for restock alerts.' });
+        return;
+      }
+      const entry: StockNotification = {
+        id: `stk-${Date.now()}`,
+        productId,
+        productName: productName || 'Product',
+        contact: contact.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      db.stockNotifications.unshift(entry);
+      appendActivity(db, `Restock alert requested for ${entry.productName}`);
+      await writeDb(db, ['stockNotifications', 'activityLog']);
+      res.status(201).json(entry);
+    })
+  );
 
-  app.post('/api/admin/notify-restock/:id', requireAdmin, async (req, res) => {
-    const db = readDb();
-    const entry = db.stockNotifications.find((s) => s.id === req.params.id);
-    if (!entry) {
-      res.status(404).json({ error: 'Notification request not found.' });
-      return;
-    }
-    if (!entry.contact.includes('@')) {
-      res.status(400).json({ error: 'Subscriber provided a phone number — message them via WhatsApp.' });
-      return;
-    }
-    const product = db.products.find((p) => p.id === entry.productId);
-    const mail = buildRestockAlertEmail(entry.productName, product?.slug || '');
-    const log = await sendStudioEmail(db, {
-      to: entry.contact,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      type: 'restock-alert',
-    });
-    appendActivity(db, `Sent restock alert email to ${entry.contact} for ${entry.productName}`);
-    writeDb(db);
-    res.json(log);
-  });
+  app.post(
+    '/api/admin/notify-restock/:id',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const entry = db.stockNotifications.find((s) => s.id === req.params.id);
+      if (!entry) {
+        res.status(404).json({ error: 'Notification request not found.' });
+        return;
+      }
+      if (!entry.contact.includes('@')) {
+        res.status(400).json({ error: 'Subscriber provided a phone number — message them via WhatsApp.' });
+        return;
+      }
+      const product = db.products.find((p) => p.id === entry.productId);
+      const mail = buildRestockAlertEmail(entry.productName, product?.slug || '');
+      const log = await sendStudioEmail(db, {
+        to: entry.contact,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        type: 'restock-alert',
+      });
+      appendActivity(db, `Sent restock alert email to ${entry.contact} for ${entry.productName}`);
+      await writeDb(db, ['emailLogs', 'activityLog']);
+      res.json(log);
+    })
+  );
 
-  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
-    const db = readDb();
-    res.json({
-      orders: db.orders,
-      customersCount: db.customers.length,
-      messages: db.messages,
-      stockNotifications: db.stockNotifications,
-      activityLog: db.activityLog,
-      emailLogs: db.emailLogs,
-      integrations: {
-        cloudinaryConfigured: Boolean(
-          CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
-        ),
-        cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || 'kartikiresinartist (awaiting Secrets)',
-        resendConfigured: Boolean(RESEND_API_KEY),
-      },
-    });
-  });
+  app.get(
+    '/api/admin/overview',
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      res.json({
+        orders: db.orders,
+        customersCount: db.customers.length,
+        messages: db.messages,
+        stockNotifications: db.stockNotifications,
+        activityLog: db.activityLog,
+        emailLogs: db.emailLogs,
+        integrations: {
+          cloudinaryConfigured: Boolean(
+            CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
+          ),
+          cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || 'kartikiresinartist (awaiting Secrets)',
+          resendConfigured: Boolean(RESEND_API_KEY),
+          databaseConfigured: Boolean(DATABASE_URL),
+          databaseProvider: DATABASE_URL ? 'neon-postgres' : IS_VERCEL ? 'vercel-tmp' : 'local-json',
+        },
+      });
+    })
+  );
 
-  app.put('/api/admin/messages/:id/read', requireAdmin, (req, res) => {
-    const db = readDb();
-    const msg = db.messages.find((m) => m.id === req.params.id);
-    if (msg) {
-      msg.read = true;
-      writeDb(db);
-    }
-    res.json({ ok: true });
-  });
+  app.put(
+    '/api/admin/messages/:id/read',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const msg = db.messages.find((m) => m.id === req.params.id);
+      if (msg) {
+        msg.read = true;
+        await writeDb(db, ['messages']);
+      }
+      res.json({ ok: true });
+    })
+  );
 
   // SEO endpoints
   app.get('/robots.txt', (_req, res) => {
     res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: /sitemap.xml\n`);
   });
 
-  app.get('/sitemap.xml', (req, res) => {
-    const db = readDb();
-    const host = `${req.protocol}://${req.get('host')}`;
-    const staticRoutes = [
-      '/',
-      '/shop',
-      '/about',
-      '/contact',
-      '/account',
-      '/privacy-policy',
-      '/refund-policy',
-      '/terms',
-    ];
-    const productRoutes = db.products
-      .filter((p) => p.status !== 'Hidden')
-      .map((p) => `/product/${p.slug}`);
-    const urls = [...staticRoutes, ...productRoutes]
-      .map((u) => `<url><loc>${host}${u}</loc><changefreq>weekly</changefreq></url>`)
-      .join('');
-    res.type('application/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`
-    );
-  });
+  app.get(
+    '/sitemap.xml',
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const host = `${req.protocol}://${req.get('host')}`;
+      const staticRoutes = [
+        '/',
+        '/shop',
+        '/about',
+        '/contact',
+        '/account',
+        '/privacy-policy',
+        '/refund-policy',
+        '/terms',
+      ];
+      const productRoutes = db.products
+        .filter((p) => p.status !== 'Hidden')
+        .map((p) => `/product/${p.slug}`);
+      const urls = [...staticRoutes, ...productRoutes]
+        .map((u) => `<url><loc>${host}${u}</loc><changefreq>weekly</changefreq></url>`)
+        .join('');
+      res.type('application/xml').send(
+        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`
+      );
+    })
+  );
+
+  // Sanitized error handler for async database and API operations
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error('API Error:', err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'A server error occurred while processing your request.' });
+      }
+    }
+  );
 
   return app;
 }

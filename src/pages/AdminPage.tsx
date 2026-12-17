@@ -62,6 +62,8 @@ interface IntegrationStatus {
   cloudinaryConfigured: boolean;
   cloudinaryCloudName: string;
   resendConfigured: boolean;
+  databaseConfigured?: boolean;
+  databaseProvider?: 'neon-postgres' | 'vercel-tmp' | 'local-json';
 }
 
 const ORDER_STATUSES: OrderStatus[] = [
@@ -85,6 +87,7 @@ export function AdminPage() {
     refreshBootstrap,
     updateSiteContent,
     cloudinaryConfigured,
+    databaseConfigured,
     ephemeralServerless,
     setLiveEditMode,
     navigate,
@@ -118,6 +121,8 @@ export function AdminPage() {
     cloudinaryConfigured: false,
     cloudinaryCloudName: 'kartikiresinartist',
     resendConfigured: false,
+    databaseConfigured: false,
+    databaseProvider: 'local-json',
   });
 
   // Products State
@@ -1052,7 +1057,28 @@ export function AdminPage() {
                   <h2 className="text-xs font-semibold uppercase tracking-widest text-[#6A1B6D]">
                     Studio Cloud Services
                   </h2>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-3.5 text-xs">
+                      <p className="font-semibold text-[#241426]">
+                        Neon PostgreSQL Database
+                      </p>
+                      <p className="mt-1 text-[#6B576D]">
+                        Stores products, offer banners, categories, customers &amp; orders
+                      </p>
+                      <p
+                        className={`mt-1 font-semibold ${
+                          integrations.databaseConfigured || databaseConfigured
+                            ? 'text-[#1D9E4E]'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        {integrations.databaseConfigured || databaseConfigured
+                          ? 'Connected to live Neon PostgreSQL'
+                          : ephemeralServerless
+                            ? 'Set DATABASE_URL in Vercel Env Vars'
+                            : 'Using local JSON (data/store.json)'}
+                      </p>
+                    </div>
                     <div className="rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-3.5 text-xs">
                       <p className="font-semibold text-[#241426]">
                         Cloudinary Media Folders ({integrations.cloudinaryCloudName})
@@ -1187,6 +1213,7 @@ export function AdminPage() {
                 onSaveSiteContent={updateSiteContent}
                 onShowToast={showToast}
                 cloudinaryConfigured={integrations.cloudinaryConfigured || cloudinaryConfigured}
+                databaseConfigured={Boolean(integrations.databaseConfigured || databaseConfigured)}
                 ephemeralServerless={ephemeralServerless}
               />
             )}

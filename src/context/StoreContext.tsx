@@ -66,6 +66,8 @@ interface StoreContextValue {
   updateSiteContent: (patch: Partial<SiteContent>) => Promise<void>;
   refreshBootstrap: () => Promise<void>;
   cloudinaryConfigured: boolean;
+  databaseConfigured: boolean;
+  databaseProvider: 'neon-postgres' | 'vercel-tmp' | 'local-json';
   ephemeralServerless: boolean;
   toast: string | null;
   showToast: (msg: string) => void;
@@ -114,6 +116,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [liveEditMode, setLiveEditMode] = useState<boolean>(false);
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState<boolean>(false);
+  const [databaseConfigured, setDatabaseConfigured] = useState<boolean>(false);
+  const [databaseProvider, setDatabaseProvider] = useState<
+    'neon-postgres' | 'vercel-tmp' | 'local-json'
+  >('local-json');
   const [ephemeralServerless, setEphemeralServerless] = useState<boolean>(false);
 
   // Security: Auth Bearer tokens kept strictly in JS/React memory (never localStorage)
@@ -158,6 +164,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           siteContent: SiteContent;
           integrations?: {
             cloudinaryConfigured?: boolean;
+            databaseConfigured?: boolean;
+            databaseProvider?: 'neon-postgres' | 'vercel-tmp' | 'local-json';
             ephemeralServerless?: boolean;
           };
         };
@@ -169,6 +177,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSiteContent(data.siteContent);
         if (data.integrations) {
           setCloudinaryConfigured(Boolean(data.integrations.cloudinaryConfigured));
+          setDatabaseConfigured(Boolean(data.integrations.databaseConfigured));
+          if (data.integrations.databaseProvider) {
+            setDatabaseProvider(data.integrations.databaseProvider);
+          }
           setEphemeralServerless(Boolean(data.integrations.ephemeralServerless));
         }
         try {
@@ -469,6 +481,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateSiteContent,
         refreshBootstrap,
         cloudinaryConfigured,
+        databaseConfigured,
+        databaseProvider,
         ephemeralServerless,
         toast,
         showToast,

@@ -21,6 +21,7 @@ interface AdminOffersTabProps {
   onSaveSiteContent: (patch: Partial<SiteContent>) => Promise<void>;
   onShowToast: (msg: string) => void;
   cloudinaryConfigured?: boolean;
+  databaseConfigured?: boolean;
   ephemeralServerless?: boolean;
 }
 
@@ -30,6 +31,7 @@ export function AdminOffersTab({
   onSaveSiteContent,
   onShowToast,
   cloudinaryConfigured = false,
+  databaseConfigured = false,
   ephemeralServerless = false,
 }: AdminOffersTabProps) {
   const [title, setTitle] = useState('');
@@ -187,17 +189,17 @@ export function AdminOffersTab({
             ? 'Cloudinary Connected: New banner uploads are stored in kartiki-resinart/offers.'
             : 'Cloudinary Is Not Configured on This Server'}
         </p>
+        <p className="mt-1 font-medium">
+          {databaseConfigured
+            ? 'Neon PostgreSQL Connected: Saved offer banners and catalog changes persist permanently across refreshes.'
+            : ephemeralServerless
+              ? 'Vercel Serverless Notice: No database URL is configured yet — /tmp storage resets on cold starts. Add DATABASE_URL in Vercel Environment Variables.'
+              : 'Using local JSON storage (data/store.json). Set DATABASE_URL to connect Neon PostgreSQL.'}
+        </p>
         {!cloudinaryConfigured && (
           <p className="mt-1 leading-relaxed">
             CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET are not active in
             this server environment, so uploads are temporarily written to local disk (/uploads/offers).
-          </p>
-        )}
-        {ephemeralServerless && (
-          <p className="mt-1 leading-relaxed">
-            Vercel Serverless Notice: Serverless /tmp storage is temporary across instances — connect
-            a cloud database (e.g., Firebase Firestore) and set Cloudinary env vars in Vercel
-            Project Settings so banner changes persist permanently across refreshes.
           </p>
         )}
       </div>
