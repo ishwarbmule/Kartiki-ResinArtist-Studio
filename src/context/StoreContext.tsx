@@ -65,6 +65,8 @@ interface StoreContextValue {
   setLiveEditMode: (enabled: boolean) => void;
   updateSiteContent: (patch: Partial<SiteContent>) => Promise<void>;
   refreshBootstrap: () => Promise<void>;
+  cloudinaryConfigured: boolean;
+  ephemeralServerless: boolean;
   toast: string | null;
   showToast: (msg: string) => void;
 }
@@ -111,6 +113,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [notifyTargetProduct, setNotifyTargetProduct] = useState<Product | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [liveEditMode, setLiveEditMode] = useState<boolean>(false);
+  const [cloudinaryConfigured, setCloudinaryConfigured] = useState<boolean>(false);
+  const [ephemeralServerless, setEphemeralServerless] = useState<boolean>(false);
 
   // Security: Auth Bearer tokens kept strictly in JS/React memory (never localStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -145,13 +149,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const refreshBootstrap = useCallback(async () => {
     try {
-      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+      const res = await fetch(`/api/bootstrap?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as {
           products: Product[];
           categories: Category[];
           categoryGroups?: CategoryGroupItem[];
           siteContent: SiteContent;
+          integrations?: {
+            cloudinaryConfigured?: boolean;
+            ephemeralServerless?: boolean;
+          };
         };
         setProducts(data.products);
         setCategories(data.categories);
@@ -159,6 +167,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setCategoryGroups(data.categoryGroups);
         }
         setSiteContent(data.siteContent);
+        if (data.integrations) {
+          setCloudinaryConfigured(Boolean(data.integrations.cloudinaryConfigured));
+          setEphemeralServerless(Boolean(data.integrations.ephemeralServerless));
+        }
         try {
           localStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify(data));
         } catch {
@@ -174,6 +186,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshBootstrap();
+    const onFocus = () => {
+      refreshBootstrap();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [refreshBootstrap]);
 
   const refreshCustomerProfile = useCallback(async () => {
@@ -451,6 +468,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setLiveEditMode,
         updateSiteContent,
         refreshBootstrap,
+        cloudinaryConfigured,
+        ephemeralServerless,
         toast,
         showToast,
       }}

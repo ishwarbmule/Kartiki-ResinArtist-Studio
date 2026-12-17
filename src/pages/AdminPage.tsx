@@ -84,6 +84,8 @@ export function AdminPage() {
     siteContent,
     refreshBootstrap,
     updateSiteContent,
+    cloudinaryConfigured,
+    ephemeralServerless,
     setLiveEditMode,
     navigate,
     showToast,
@@ -782,7 +784,8 @@ export function AdminPage() {
   const handleSaveCms = async () => {
     setSavingCms(true);
     try {
-      await updateSiteContent(cmsDraft);
+      const { offerBanners: _ob, instagramPosts: _ip, ...websiteFields } = cmsDraft;
+      await updateSiteContent(websiteFields);
     } finally {
       setSavingCms(false);
     }
@@ -1183,6 +1186,8 @@ export function AdminPage() {
                 adminToken={adminToken}
                 onSaveSiteContent={updateSiteContent}
                 onShowToast={showToast}
+                cloudinaryConfigured={integrations.cloudinaryConfigured || cloudinaryConfigured}
+                ephemeralServerless={ephemeralServerless}
               />
             )}
 

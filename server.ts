@@ -96,13 +96,13 @@ const SESSION_SECRET =
     ? crypto.createHash('sha256').update(`${__dirname}:${ADMIN_DEFAULT_PASSWORD}`).digest('hex')
     : crypto.randomBytes(32).toString('hex'));
 
-const CLOUDINARY_CLOUD_NAME = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
-const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY || '').trim();
-const CLOUDINARY_API_SECRET = (process.env.CLOUDINARY_API_SECRET || '').trim();
-const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
-const RESEND_FROM_EMAIL = (
-  process.env.RESEND_FROM_EMAIL || 'Kartiki ResinArt Studio <onboarding@resend.dev>'
-).trim();
+const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '');
+const CLOUDINARY_CLOUD_NAME = cleanEnv(process.env.CLOUDINARY_CLOUD_NAME);
+const CLOUDINARY_API_KEY = cleanEnv(process.env.CLOUDINARY_API_KEY);
+const CLOUDINARY_API_SECRET = cleanEnv(process.env.CLOUDINARY_API_SECRET);
+const RESEND_API_KEY = cleanEnv(process.env.RESEND_API_KEY);
+const RESEND_FROM_EMAIL =
+  cleanEnv(process.env.RESEND_FROM_EMAIL) || 'Kartiki ResinArt Studio <onboarding@resend.dev>';
 
 const revokedTokens = new Set<string>();
 
@@ -392,13 +392,23 @@ export function createApiApp(): express.Express {
   });
 
   app.get('/api/bootstrap', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
     const db = readDb();
     res.json({
       products: db.products,
       categories: db.categories,
       categoryGroups: db.categoryGroups,
       siteContent: db.siteContent,
+      integrations: {
+        cloudinaryConfigured: Boolean(
+          CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
+        ),
+        cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || '',
+        ephemeralServerless: IS_VERCEL,
+      },
     });
   });
 
@@ -1359,13 +1369,17 @@ export function createApiApp(): express.Express {
   // SITE CONTENT / OFFERS / LIVE EDIT CMS API
   // ==========================================
   app.get('/api/site-content', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
     const db = readDb();
     res.json(db.siteContent);
   });
 
   app.put('/api/site-content', requireAdmin, (req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
     const db = readDb();
     db.siteContent = { ...db.siteContent, ...req.body };
     appendActivity(db, 'Updated website content, offers & branding');
@@ -1392,13 +1406,15 @@ export function createApiApp(): express.Express {
       const resourceType = isVideo ? 'video' : 'image';
       const cloudinaryFolder = resolveCloudinaryFolder(folder);
 
-      const matches = dataUrl.match(/^data:(?:image|video)\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+      const matches = dataUrl.match(/^data:((?:image|video)\/([a-zA-Z0-9+.-]+));base64,(.+)$/);
       if (!matches) {
         res.status(400).json({ error: 'Malformed base64 media payload.' });
         return;
       }
 
-      const buffer = Buffer.from(matches[2], 'base64');
+      const mimeType = matches[1];
+      const extRaw = matches[2].toLowerCase();
+      const buffer = Buffer.from(matches[3], 'base64');
       const maxBytes = isVideo ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
       if (buffer.length > maxBytes) {
         res.status(400).json({
@@ -1413,8 +1429,17 @@ export function createApiApp(): express.Express {
         const signatureBase = `folder=${cloudinaryFolder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
         const signature = crypto.createHash('sha1').update(signatureBase).digest('hex');
 
+        const safeExt =
+          extRaw === 'jpeg'
+            ? 'jpg'
+            : extRaw === 'quicktime'
+              ? 'mov'
+              : extRaw.replace(/[^a-z0-9]/g, '') || 'png';
+        const uploadName = filename?.trim() || `upload-${Date.now()}.${safeExt}`;
+        const fileBlob = new Blob([buffer], { type: mimeType });
+
         const form = new FormData();
-        form.append('file', dataUrl);
+        form.append('file', fileBlob, uploadName);
         form.append('api_key', CLOUDINARY_API_KEY);
         form.append('timestamp', String(timestamp));
         form.append('folder', cloudinaryFolder);
@@ -1428,22 +1453,29 @@ export function createApiApp(): express.Express {
           }
         );
 
-        if (cloudRes.ok) {
-          const cloudData = (await cloudRes.json()) as {
-            secure_url?: string;
-            public_id?: string;
-          };
-          if (cloudData.secure_url) {
-            res.status(201).json({
-              url: cloudData.secure_url,
-              publicId: cloudData.public_id,
-              folder: cloudinaryFolder,
-              storage: 'cloudinary',
-              mediaType: resourceType,
-            });
-            return;
-          }
+        const cloudBody = (await cloudRes.json().catch(() => ({}))) as {
+          secure_url?: string;
+          public_id?: string;
+          error?: { message?: string };
+        };
+
+        if (cloudRes.ok && cloudBody.secure_url) {
+          res.status(201).json({
+            url: cloudBody.secure_url,
+            publicId: cloudBody.public_id,
+            folder: cloudinaryFolder,
+            storage: 'cloudinary',
+            mediaType: resourceType,
+          });
+          return;
         }
+
+        const errMsg = cloudBody?.error?.message || `Cloudinary HTTP ${cloudRes.status}`;
+        console.error('Cloudinary upload error:', errMsg);
+        res.status(502).json({
+          error: `Cloudinary upload failed: ${errMsg}`,
+        });
+        return;
       }
 
       // Safe local folder fallback preserving the same structured folder hierarchy
@@ -1455,7 +1487,6 @@ export function createApiApp(): express.Express {
       }
       if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
-      const extRaw = matches[1].toLowerCase();
       const ext = extRaw === 'jpeg' ? 'jpg' : extRaw === 'quicktime' ? 'mov' : extRaw.replace(/[^a-z0-9]/g, '') || 'png';
       const safeName = `${slugify((filename || 'upload').replace(/\.[^.]+$/, ''))}-${Date.now()}.${ext}`;
       const filePath = path.resolve(targetDir, safeName);

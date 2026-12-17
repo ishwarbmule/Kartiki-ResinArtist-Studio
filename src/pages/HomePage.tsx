@@ -70,6 +70,7 @@ export function HomePage() {
             className="block aspect-video w-full"
           >
             <img
+              key={`${currentOffer.id}-${currentOffer.imageUrl}`}
               src={currentOffer.imageUrl}
               alt={currentOffer.title || 'Special studio offer'}
               referrerPolicy="no-referrer"

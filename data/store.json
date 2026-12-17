@@ -733,6 +733,16 @@
   "stockNotifications": [],
   "activityLog": [
     {
+      "id": "act-1797514256614-734",
+      "action": "Updated website content, offers & branding",
+      "timestamp": "2026-12-17T13:30:56.614Z"
+    },
+    {
+      "id": "act-1797514256303-895",
+      "action": "Updated website content, offers & branding",
+      "timestamp": "2026-12-17T13:30:56.303Z"
+    },
+    {
       "id": "act-1797423074702-738",
       "action": "Created category: Memory Wall Clocks (Luxury Home Clocks)",
       "timestamp": "2026-12-16T12:11:14.702Z"
@@ -849,6 +859,32 @@
       "codeHash": "f7974ad00df126db77d69f226638bf22cabaf8e063b4c289c8d97740b809447a",
       "expiresAt": 1797423966030,
       "role": "customer"
+    }
+  ],
+  "categoryGroups": [
+    {
+      "id": "grp-finished",
+      "name": "Finished Products",
+      "slug": "finished-products",
+      "subtitle": "Jewellery · Coasters · Varmala Frames",
+      "description": "Ready-to-gift keepsakes, wedding floral preservation frames, and customized home decor.",
+      "image": "/src/assets/images/product_geode_tray_coasters_1797414692761.jpg"
+    },
+    {
+      "id": "grp-raw",
+      "name": "Raw Materials",
+      "slug": "raw-materials",
+      "subtitle": "Epoxy Resin · Pigments · Silicone Molds",
+      "description": "Crystal-clear 2:1 casting resin, metallic foils, mica pigments, and flexible molds.",
+      "image": "/src/assets/images/product_raw_materials_kit_1797414692202.jpg"
+    },
+    {
+      "id": "grp-luxury-home-clocks",
+      "name": "Luxury Home Clocks",
+      "slug": "luxury-home-clocks",
+      "subtitle": "Curated Studio Collection",
+      "description": "Explore handcrafted creations and essentials under Luxury Home Clocks.",
+      "image": "/src/assets/images/hero_resin_studio_1797414691597.jpg"
     }
   ]
 }

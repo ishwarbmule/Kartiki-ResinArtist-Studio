@@ -20,6 +20,8 @@ interface AdminOffersTabProps {
   adminToken: string;
   onSaveSiteContent: (patch: Partial<SiteContent>) => Promise<void>;
   onShowToast: (msg: string) => void;
+  cloudinaryConfigured?: boolean;
+  ephemeralServerless?: boolean;
 }
 
 export function AdminOffersTab({
@@ -27,11 +29,13 @@ export function AdminOffersTab({
   adminToken,
   onSaveSiteContent,
   onShowToast,
+  cloudinaryConfigured = false,
+  ephemeralServerless = false,
 }: AdminOffersTabProps) {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('/shop');
-  const [imageUrl, setImageUrl] = useState('/images/offer-festive-banner.svg');
+  const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -69,10 +73,11 @@ export function AdminOffersTab({
         onShowToast(
           data.storage === 'cloudinary'
             ? 'Uploaded to Cloudinary (kartiki-resinart/offers) — click Save to publish'
-            : 'Uploaded banner image — click Save to publish'
+            : 'Uploaded to temporary local storage — click Save to publish'
         );
       } else {
-        onShowToast('Upload failed (max 8 MB image)');
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        onShowToast(err.error || 'Upload failed (max 8 MB image)');
       }
     } finally {
       setUploading(false);
@@ -102,6 +107,7 @@ export function AdminOffersTab({
       setTitle('');
       setSubtitle('');
       setLinkUrl('/shop');
+      setImageUrl('');
     } finally {
       setSaving(false);
     }
@@ -128,7 +134,18 @@ export function AdminOffersTab({
   const handleSaveAllOffers = async () => {
     setSaving(true);
     try {
-      await onSaveSiteContent({ offerBanners: draftBanners });
+      let nextBanners = [...draftBanners];
+      if (editingId && editDraft) {
+        if (!editDraft.title.trim() || !editDraft.imageUrl.trim()) {
+          onShowToast('Title and image URL are required');
+          return;
+        }
+        nextBanners = nextBanners.map((b) => (b.id === editingId ? editDraft : b));
+      }
+      setDraftBanners(nextBanners);
+      await onSaveSiteContent({ offerBanners: nextBanners });
+      setEditingId(null);
+      setEditDraft(null);
     } finally {
       setSaving(false);
     }
@@ -157,12 +174,40 @@ export function AdminOffersTab({
 
   return (
     <div className="space-y-6">
+      {/* Live Storage & Persistence Status */}
+      <div
+        className={`rounded-2xl border p-4 text-xs ${
+          cloudinaryConfigured && !ephemeralServerless
+            ? 'border-[#1D9E4E]/30 bg-emerald-50/70 text-[#178440]'
+            : 'border-amber-300 bg-amber-50 text-amber-900'
+        }`}
+      >
+        <p className="font-semibold">
+          {cloudinaryConfigured
+            ? 'Cloudinary Connected: New banner uploads are stored in kartiki-resinart/offers.'
+            : 'Cloudinary Is Not Configured on This Server'}
+        </p>
+        {!cloudinaryConfigured && (
+          <p className="mt-1 leading-relaxed">
+            CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET are not active in
+            this server environment, so uploads are temporarily written to local disk (/uploads/offers).
+          </p>
+        )}
+        {ephemeralServerless && (
+          <p className="mt-1 leading-relaxed">
+            Vercel Serverless Notice: Serverless /tmp storage is temporary across instances — connect
+            a cloud database (e.g., Firebase Firestore) and set Cloudinary env vars in Vercel
+            Project Settings so banner changes persist permanently across refreshes.
+          </p>
+        )}
+      </div>
+
       <div className="rounded-2xl border border-[#ECE0E9] bg-white p-4 sm:p-6">
         <h2 className="font-display text-2xl font-bold text-[#241426]">
           Add 16:9 Offer Banner
         </h2>
         <p className="mt-1 text-xs text-[#6B576D]">
-          Upload a 16:9 banner image (1920×1080 or 1600×900) and click Save &amp; Publish Offer Banner.
+          Upload a 16:9 banner image (1920×1080 or 1600×900), enter an offer title, and click Save &amp; Publish Offer Banner.
         </p>
 
         <form onSubmit={handleAddBanner} className="mt-5 space-y-4">
