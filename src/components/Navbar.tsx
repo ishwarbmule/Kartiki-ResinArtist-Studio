@@ -10,7 +10,6 @@ export function Navbar() {
     siteContent,
     categoryGroups,
     bag,
-    setBagOpen,
     searchQuery,
     setSearchQuery,
     adminToken,
@@ -253,7 +252,7 @@ export function Navbar() {
             {/* Mobile Bag Icon with Corner Count Badge */}
             <button
               type="button"
-              onClick={() => setBagOpen(true)}
+              onClick={() => navigate('/cart')}
               aria-label={`Open Order Bag (${itemCount} items)`}
               className="md:hidden relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#241426] transition-colors hover:bg-[#FCF8FA] hover:text-[#6A1B6D]"
             >
@@ -266,7 +265,7 @@ export function Navbar() {
             {/* Desktop Order Bag Button */}
             <button
               type="button"
-              onClick={() => setBagOpen(true)}
+              onClick={() => navigate('/cart')}
               aria-label={`Open Order Bag (${itemCount} items)`}
               className="hidden md:inline-flex h-10 items-center gap-2 rounded-lg bg-[#6A1B6D] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#561359] whitespace-nowrap shrink-0"
             >

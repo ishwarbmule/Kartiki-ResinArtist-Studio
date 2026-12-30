@@ -50,6 +50,11 @@ interface StoreContextValue {
     customerNote?: string,
     customerDetails?: { name?: string; phone?: string; email?: string; shippingAddress?: string }
   ) => Promise<void>;
+  placeWebsiteOrder: (
+    items: OrderItem[],
+    customerDetails: { name: string; phone: string; email?: string; shippingAddress: string },
+    customerNote?: string
+  ) => Promise<Order>;
   notifyTargetProduct: Product | null;
   setNotifyTargetProduct: (p: Product | null) => void;
   adminToken: string | null;
@@ -399,6 +404,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [customer, customerToken, refreshCustomerProfile, siteContent.brandName, siteContent.whatsappNumber]
   );
 
+  const placeWebsiteOrder = useCallback(
+    async (
+      items: OrderItem[],
+      customerDetails: { name: string; phone: string; email?: string; shippingAddress: string },
+      customerNote?: string
+    ): Promise<Order> => {
+      const mergedItems = customerNote?.trim()
+        ? items.map((item, idx) =>
+            idx === 0 && !item.customNote
+              ? { ...item, customNote: customerNote.trim() }
+              : item
+          )
+        : items;
+
+      const message = buildWhatsAppOrderMessage(
+        mergedItems,
+        customerNote,
+        siteContent.brandName
+      );
+      const deviceType = window.innerWidth < 768 ? 'Mobile' : 'Desktop';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (customerToken) {
+        headers.Authorization = `Bearer ${customerToken}`;
+      }
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          items: mergedItems,
+          customerName: customerDetails.name,
+          customerPhone: customerDetails.phone,
+          customerEmail: customerDetails.email,
+          shippingAddress: customerDetails.shippingAddress,
+          whatsappMessage: message,
+          deviceType,
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Could not place your order. Please try again.');
+      }
+      const order = (await res.json()) as Order;
+      if (customerToken) {
+        refreshCustomerProfile();
+      }
+      return order;
+    },
+    [customerToken, refreshCustomerProfile, siteContent.brandName]
+  );
+
   const closeWhatsAppModal = useCallback(() => {
     setWhatsappModal((prev) => ({ ...prev, open: false }));
   }, []);
@@ -465,6 +520,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         whatsappModal,
         closeWhatsAppModal,
         startWhatsAppCheckout,
+        placeWebsiteOrder,
         notifyTargetProduct,
         setNotifyTargetProduct,
         adminToken,

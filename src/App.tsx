@@ -7,7 +7,6 @@ import { useEffect } from 'react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
-import { BagDrawer } from './components/BagDrawer';
 import { WhatsAppOrderModal } from './components/WhatsAppOrderModal';
 import { NotifyStockModal } from './components/NotifyStockModal';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
@@ -18,6 +17,7 @@ import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { LegalPage } from './pages/LegalPage';
 import { AccountPage } from './pages/AccountPage';
+import { CartPage } from './pages/CartPage';
 import { AdminPage } from './pages/AdminPage';
 
 function AppRouter() {
@@ -46,6 +46,8 @@ function AppRouter() {
       document.title = `Contact Studio | ${brand}`;
     } else if (pathname === '/account') {
       document.title = `My Account & Orders | ${brand}`;
+    } else if (pathname === '/cart' || pathname === '/bag' || pathname === '/order-bag') {
+      document.title = `Order Bag & Checkout | ${brand}`;
     } else if (pathname === '/privacy-policy') {
       document.title = `Privacy Policy | ${brand}`;
     } else if (pathname === '/refund-policy') {
@@ -77,6 +79,8 @@ function AppRouter() {
     page = <ContactPage />;
   } else if (pathname === '/account') {
     page = <AccountPage />;
+  } else if (pathname === '/cart' || pathname === '/bag' || pathname === '/order-bag') {
+    page = <CartPage />;
   } else if (pathname === '/privacy-policy') {
     page = <LegalPage type="privacy" />;
   } else if (pathname === '/refund-policy') {
@@ -94,7 +98,6 @@ function AppRouter() {
       {!isAdminRoute && <Navbar />}
       <div className="flex-1">{page}</div>
       {!isAdminRoute && <Footer />}
-      {!isAdminRoute && <BagDrawer />}
       {!isAdminRoute && <WhatsAppOrderModal />}
       {!isAdminRoute && <NotifyStockModal />}
       {!isAdminRoute && <FloatingWhatsApp />}

@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileText,
   FolderTree,
   Globe,
   Image as ImageIcon,
@@ -32,6 +33,7 @@ import { useStore } from '../context/StoreContext';
 import { AdminProductModal } from '../components/admin/AdminProductModal';
 import { AdminCustomersTab, type EnrichedCustomer } from '../components/admin/AdminCustomersTab';
 import { AdminInstagramTab, AdminOffersTab } from '../components/admin/AdminMediaAndOffersTabs';
+import { OrderInvoiceModal } from '../components/admin/OrderInvoiceModal';
 import type {
   ActivityLog,
   Category,
@@ -153,6 +155,7 @@ export function AdminPage() {
   const [orderDateTo, setOrderDateTo] = useState<string>('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [orderNotesDraft, setOrderNotesDraft] = useState<string>('');
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   // Website CMS State
   const [cmsDraft, setCmsDraft] = useState<SiteContent>(siteContent);
@@ -1957,6 +1960,13 @@ export function AdminPage() {
                               <div className="inline-flex gap-1.5">
                                 <button
                                   type="button"
+                                  onClick={() => setInvoiceOrder(o)}
+                                  className="inline-flex items-center gap-1 rounded border border-[#6A1B6D] bg-[#F7E4EF]/60 px-2.5 py-1 text-xs font-semibold text-[#6A1B6D] hover:bg-[#F7E4EF]"
+                                >
+                                  <FileText className="h-3.5 w-3.5" /> PDF / Pay
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     setSelectedOrder(o);
                                     setOrderNotesDraft(o.internalNotes || '');
@@ -2019,6 +2029,14 @@ export function AdminPage() {
                               </option>
                             ))}
                           </select>
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(o)}
+                            className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#6A1B6D] bg-[#F7E4EF]/60 px-3 text-xs font-semibold text-[#6A1B6D]"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>PDF / Pay</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -2096,6 +2114,14 @@ export function AdminPage() {
                             className="min-h-[40px] rounded-lg bg-[#6A1B6D] px-4 text-xs font-semibold text-white"
                           >
                             Save Studio Notes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(selectedOrder)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1FA855] px-4 text-xs font-semibold text-white hover:bg-[#198E47]"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>Order PDF &amp; Send Payment</span>
                           </button>
                           {selectedOrder.customerEmail && (
                             <button
@@ -2190,7 +2216,7 @@ export function AdminPage() {
                       [
                         ['home', 'Homepage & Brand'],
                         ['about', 'About Us Page'],
-                        ['contact', 'Contact & WhatsApp'],
+                        ['contact', 'Contact, WhatsApp & UPI'],
                         ['legal', 'Legal Policies'],
                         ['faq', 'FAQ Items'],
                       ] as const
@@ -2422,6 +2448,50 @@ export function AdminPage() {
                             }
                             className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] px-3 text-sm"
                           />
+                        </div>
+
+                        {/* UPI Payment Settings for Exact-Amount Order PDF QR Codes */}
+                        <div className="sm:col-span-2 mt-2 rounded-xl border border-[#C59B38]/60 bg-[#FCF8FA] p-4 space-y-3">
+                          <div>
+                            <h3 className="font-display text-lg font-bold text-[#4A154B]">
+                              UPI Payment Settings (Order PDF QR Code)
+                            </h3>
+                            <p className="text-xs text-[#6B576D]">
+                              Enter your UPI ID below. Every order’s downloadable PDF and payment
+                              email will automatically generate a scannable QR code locked to that
+                              order’s exact total amount.
+                            </p>
+                          </div>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#241426]">
+                                Studio UPI ID
+                              </label>
+                              <input
+                                type="text"
+                                value={cmsDraft.upiId || ''}
+                                onChange={(e) =>
+                                  setCmsDraft({ ...cmsDraft, upiId: e.target.value })
+                                }
+                                placeholder="e.g. kartikiresin@okicici"
+                                className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] bg-white px-3 font-mono text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#241426]">
+                                UPI Payee Name
+                              </label>
+                              <input
+                                type="text"
+                                value={cmsDraft.upiPayeeName || ''}
+                                onChange={(e) =>
+                                  setCmsDraft({ ...cmsDraft, upiPayeeName: e.target.value })
+                                }
+                                placeholder="Kartiki ResinArt Studio"
+                                className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm"
+                              />
+                            </div>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -2700,6 +2770,19 @@ export function AdminPage() {
           await loadAdminData();
         }}
         onShowToast={showToast}
+      />
+
+      <OrderInvoiceModal
+        order={invoiceOrder}
+        siteContent={siteContent}
+        adminToken={adminToken}
+        onClose={() => setInvoiceOrder(null)}
+        onSent={loadAdminData}
+        onOpenSettings={() => {
+          setActiveTab('website');
+          setCmsSection('contact');
+        }}
+        showToast={showToast}
       />
     </div>
   );

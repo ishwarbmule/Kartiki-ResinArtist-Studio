@@ -47,9 +47,11 @@ import {
   buildOrderConfirmationEmail,
   buildOrderStatusEmail,
   buildPasswordChangedEmail,
+  buildPaymentPdfEmail,
   buildRestockAlertEmail,
   buildWelcomeEmail,
 } from './src/utils/emailTemplates.js';
+import { generateOrderPdfBytes } from './src/utils/orderPdf.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -359,6 +361,7 @@ async function sendStudioEmail(
     html: string;
     text: string;
     type: EmailLog['type'];
+    attachments?: Array<{ filename: string; content: string }>;
   }
 ): Promise<EmailLog> {
   const cleanTo = params.to.trim();
@@ -374,20 +377,24 @@ async function sendStudioEmail(
 
   if (RESEND_API_KEY && cleanTo) {
     try {
+      const payload: Record<string, unknown> = {
+        from: RESEND_FROM_EMAIL,
+        to: [cleanTo],
+        reply_to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
+      };
+      if (Array.isArray(params.attachments) && params.attachments.length > 0) {
+        payload.attachments = params.attachments;
+      }
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${RESEND_API_KEY}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          from: RESEND_FROM_EMAIL,
-          to: [cleanTo],
-          reply_to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
-          subject: params.subject,
-          html: params.html,
-          text: params.text,
-        }),
+        body: JSON.stringify(payload),
       });
       if (response.ok) {
         logEntry.status = 'sent';
@@ -1264,14 +1271,37 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const totalAmount = items.reduce(
-        (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
-        0
-      );
-
       const signedInCust = custSession
         ? db.customers.find((c) => c.id === custSession.customerId)
         : undefined;
+
+      const productImages: Record<string, string> = {};
+      for (const prod of db.products) {
+        if (prod.images?.[0]) {
+          productImages[prod.id] = prod.images[0];
+        }
+      }
+
+      const safeItems = items.map((item) => {
+        const rawImg = typeof item.image === 'string' ? item.image.trim() : '';
+        const isSafeImg =
+          rawImg.startsWith('https://') ||
+          rawImg.startsWith('http://') ||
+          rawImg.startsWith('/');
+        return {
+          productId: String(item.productId || ''),
+          name: String(item.name || 'Item'),
+          price: Math.max(0, Number(item.price || 0)),
+          quantity: Math.max(1, Math.floor(Number(item.quantity || 1))),
+          image: isSafeImg ? rawImg : productImages[item.productId] || undefined,
+          customNote: typeof item.customNote === 'string' ? item.customNote.trim() || undefined : undefined,
+        };
+      });
+
+      const authoritativeTotal = safeItems.reduce(
+        (sum, item) => sum + item.price * item.quantity,
+        0
+      );
 
       const newOrder: Order = {
         id: `ord-${Date.now()}`,
@@ -1286,8 +1316,8 @@ export function createApiApp(): express.Express {
           (signedInCust?.address
             ? `${signedInCust.address}, ${signedInCust.city} ${signedInCust.pincode}`.trim()
             : ''),
-        items,
-        totalAmount,
+        items: safeItems,
+        totalAmount: authoritativeTotal,
         status: 'New',
         deviceType: deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
         whatsappMessage: whatsappMessage || '',
@@ -1301,10 +1331,21 @@ export function createApiApp(): express.Express {
       db.orders.unshift(newOrder);
       appendActivity(
         db,
-        `New WhatsApp order intent ${newOrder.orderNumber} (₹${newOrder.totalAmount})`
+        `New order placed ${newOrder.orderNumber} (₹${newOrder.totalAmount})`
       );
 
-      const confMail = buildOrderConfirmationEmail(newOrder);
+      const reqHost = req.get('host') || 'kartiki-resinartist-studio.vercel.app';
+      const reqProto =
+        (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+      const storeUrl = `${reqProto}://${reqHost}`;
+
+      const confMail = buildOrderConfirmationEmail(newOrder, {
+        siteContent: db.siteContent,
+        storeUrl,
+        productImages,
+        upiId: db.siteContent.upiId,
+        upiPayeeName: db.siteContent.upiPayeeName,
+      });
       if (newOrder.customerEmail) {
         await sendStudioEmail(db, {
           to: newOrder.customerEmail,
@@ -1388,6 +1429,81 @@ export function createApiApp(): express.Express {
       appendActivity(db, `Deleted order ${target.orderNumber}`);
       await writeDb(db, ['orders', 'activityLog']);
       res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/admin/orders/:id/send-payment-pdf',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      const targetEmail = String(req.body?.email || order.customerEmail || '').trim();
+      if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        res.status(400).json({ error: 'A valid recipient email address is required.' });
+        return;
+      }
+      const customNote =
+        typeof req.body?.customNote === 'string' ? req.body.customNote.trim().slice(0, 800) : undefined;
+
+      const productImages: Record<string, string> = {};
+      for (const prod of db.products) {
+        if (prod.images?.[0]) {
+          productImages[prod.id] = prod.images[0];
+        }
+      }
+
+      const reqHost = req.get('host') || 'kartiki-resinartist-studio.vercel.app';
+      const reqProto =
+        (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+      const storeUrl = `${reqProto}://${reqHost}`;
+
+      const pdf = await generateOrderPdfBytes(order, {
+        siteContent: db.siteContent,
+        upiId: db.siteContent.upiId,
+        upiPayeeName: db.siteContent.upiPayeeName,
+      });
+
+      const paymentMail = buildPaymentPdfEmail(order, {
+        siteContent: db.siteContent,
+        storeUrl,
+        productImages,
+        upiId: db.siteContent.upiId,
+        upiPayeeName: db.siteContent.upiPayeeName,
+        qrDataUrl: pdf.qrDataUrl,
+        customNote,
+      });
+
+      const emailLog = await sendStudioEmail(db, {
+        to: targetEmail,
+        subject: paymentMail.subject,
+        html: paymentMail.html,
+        text: paymentMail.text,
+        type: 'payment-pdf',
+        attachments: [
+          {
+            filename: pdf.filename,
+            content: pdf.base64,
+          },
+        ],
+      });
+
+      appendActivity(
+        db,
+        `Sent payment PDF (${pdf.filename}) for ${order.orderNumber} to ${targetEmail}`
+      );
+      await writeDb(db, ['emailLogs', 'activityLog']);
+
+      res.json({
+        ok: true,
+        emailLog,
+        pdfFilename: pdf.filename,
+        upiConfigured: Boolean(pdf.upiUri),
+      });
     })
   );
 

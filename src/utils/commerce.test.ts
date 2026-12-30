@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildConfirmedOrderWhatsAppMessage,
+  buildCustomerPaymentWhatsAppMessage,
+  buildCustomOrderInquiryMessage,
+  buildUpiPayUri,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateOrderTotals,
@@ -8,6 +12,7 @@ import {
   filterAndSortProducts,
   formatINR,
   generateOrderNumber,
+  isValidUpiId,
   resolveCloudinaryFolder,
   sanitizeWhatsAppPhone,
   validateContactSubmission,
@@ -17,7 +22,9 @@ import {
 } from './commerce';
 import {
   buildForgotPasswordEmail,
+  buildOrderConfirmationEmail,
   buildOrderStatusEmail,
+  buildPaymentPdfEmail,
   buildWelcomeEmail,
 } from './emailTemplates';
 import type { Order, Product } from '../types/store';
@@ -269,3 +276,117 @@ test('email templates render formatted branded HTML and plain text', () => {
   assert.match(status.html, /DTDC Track #12345/);
 });
 
+test('UPI validation and exact-amount payment URI generation', () => {
+  assert.equal(isValidUpiId('kartiki@okicici'), true);
+  assert.equal(isValidUpiId('studio.art-1@ybl'), true);
+  assert.equal(isValidUpiId('invalid-upi'), false);
+  assert.equal(isValidUpiId(''), false);
+
+  const uri = buildUpiPayUri({
+    upiId: 'kartiki@okicici',
+    payeeName: 'Kartiki ResinArt Studio',
+    amount: 1499.5,
+    orderNumber: 'KRA-0042',
+  });
+  assert.ok(uri.startsWith('upi://pay?'));
+  assert.match(uri, /pa=kartiki%40okicici/);
+  assert.match(uri, /am=1499\.50/);
+  assert.match(uri, /cu=INR/);
+  assert.match(uri, /tn=Order\+KRA-0042/);
+
+  assert.equal(
+    buildUpiPayUri({ upiId: 'bad', payeeName: 'Test', amount: 500, orderNumber: 'KRA-1' }),
+    ''
+  );
+  assert.equal(
+    buildUpiPayUri({ upiId: 'ok@ybl', payeeName: 'Test', amount: 0, orderNumber: 'KRA-1' }),
+    ''
+  );
+});
+
+test('confirmed order and customer payment WhatsApp messages include order details', () => {
+  const order: Order = {
+    id: 'o2',
+    orderNumber: 'KRA-0012',
+    createdAt: '2026-12-30T10:00:00Z',
+    customerName: 'Aarti',
+    customerPhone: '9822001122',
+    customerEmail: 'aarti@example.com',
+    shippingAddress: 'FC Road, Pune 411004',
+    items: [
+      { productId: 'p1', name: 'Floral Jhumka', price: 449, quantity: 2, customNote: 'Gold finish' },
+    ],
+    totalAmount: 898,
+    status: 'New',
+    deviceType: 'Mobile',
+    whatsappMessage: '',
+    internalNotes: '',
+  };
+
+  const confirmMsg = buildConfirmedOrderWhatsAppMessage(order, 'Kartiki ResinArt Studio');
+  assert.match(confirmMsg, /KRA-0012/);
+  assert.match(confirmMsg, /2x Floral Jhumka/);
+  assert.match(confirmMsg, /FC Road, Pune 411004/);
+  assert.match(confirmMsg, /₹898/);
+
+  const paymentMsg = buildCustomerPaymentWhatsAppMessage(order, 'kartiki@okicici', 'Kartiki ResinArt Studio');
+  assert.match(paymentMsg, /kartiki@okicici/);
+  assert.match(paymentMsg, /Order Placed PDF invoice/i);
+  assert.match(paymentMsg, /₹898/);
+
+  const customMsg = buildCustomOrderInquiryMessage('Kartiki ResinArt Studio');
+  assert.match(customMsg, /customized resin product/i);
+});
+
+test('order confirmation and payment PDF emails match layout and escape HTML safely', () => {
+  const xssOrder: Order = {
+    id: 'o3',
+    orderNumber: 'KRA-0099',
+    createdAt: '2026-12-30T12:00:00Z',
+    customerName: '<script>alert(1)</script> Riya',
+    customerPhone: '9822112233',
+    customerEmail: 'riya@example.com',
+    shippingAddress: 'Baner, Pune <img src=x onerror=alert(1)>',
+    items: [
+      {
+        productId: 'p1',
+        name: 'Varmala Frame <b>Test</b>',
+        price: 2499,
+        quantity: 1,
+        image: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        customNote: 'Red roses',
+      },
+    ],
+    totalAmount: 2499,
+    status: 'New',
+    deviceType: 'Desktop',
+    whatsappMessage: '',
+    internalNotes: '',
+  };
+
+  const conf = buildOrderConfirmationEmail(xssOrder, {
+    storeUrl: 'https://kartiki-resinartist-studio.vercel.app',
+  });
+  assert.match(conf.subject, /KRA-0099/);
+  assert.match(conf.html, /We Have Received Your Order!/);
+  assert.match(conf.html, /Click Here To Confirm Order on WhatsApp/);
+  assert.match(conf.html, /#1FA855/);
+  assert.match(conf.html, /Total paid today/);
+  assert.match(conf.html, /https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/sample\.jpg/);
+  assert.match(conf.html, /Cash on Delivery \(COD\) is not available/);
+  assert.doesNotMatch(conf.html, /<script>/);
+  assert.doesNotMatch(conf.html, /<img src=x/);
+  assert.match(conf.html, /&lt;script&gt;/);
+
+  const payMail = buildPaymentPdfEmail(xssOrder, {
+    upiId: 'kartiki@okicici',
+    upiPayeeName: 'Kartiki ResinArt Studio',
+    qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    customNote: 'Courier Rs. 100 extra',
+  });
+  assert.match(payMail.subject, /Payment Invoice for Order #KRA-0099/);
+  assert.match(payMail.html, /kartiki@okicici/);
+  assert.match(payMail.html, /upi:\/\/pay\?/);
+  assert.match(payMail.html, /data:image\/png;base64,iVBORw0KGgo=/);
+  assert.match(payMail.html, /Courier Rs\. 100 extra/);
+});

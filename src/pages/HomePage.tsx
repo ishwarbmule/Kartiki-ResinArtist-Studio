@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Film,
+  Heart,
   Instagram,
   MessageCircle,
   Play,
@@ -15,7 +16,13 @@ import { LiveEditableImage, LiveEditableText } from '../components/LiveEditable'
 import { ProductCard } from '../components/ProductCard';
 import { ResilientImage } from '../components/ResilientImage';
 import type { InstagramPost } from '../types/store';
-import { filterAndSortProducts, sanitizeWhatsAppPhone, slugify } from '../utils/commerce';
+import {
+  buildCustomOrderInquiryMessage,
+  buildWhatsAppUrl,
+  filterAndSortProducts,
+  sanitizeWhatsAppPhone,
+  slugify,
+} from '../utils/commerce';
 
 export function HomePage() {
   const { navigate, products, categories, categoryGroups, siteContent } = useStore();
@@ -30,6 +37,10 @@ export function HomePage() {
   }).slice(0, 12);
 
   const waDirect = `https://wa.me/${sanitizeWhatsAppPhone(siteContent.whatsappNumber)}`;
+  const waCustomOrderUrl = buildWhatsAppUrl(
+    siteContent.whatsappNumber,
+    buildCustomOrderInquiryMessage(siteContent.brandName)
+  );
   const activeOffers = (siteContent.offerBanners || []).filter(
     (b) => b.active && b.imageUrl.trim().length > 0
   );
@@ -388,6 +399,39 @@ export function HomePage() {
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Customized Gifts CTA Section (just above FAQs) */}
+        <div className="mt-10 sm:mt-12 rounded-2xl bg-[#F7EAF3] px-5 py-10 text-center sm:px-10 sm:py-12">
+          <h2 className="font-display text-2xl font-bold text-[#6A1B6D] sm:text-3xl leading-snug">
+            Customized Gifts Made With{' '}
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap align-middle">
+              <span>Love</span>
+              <Heart
+                className="h-6 w-6 shrink-0 fill-[#E11D48] text-[#241426] sm:h-7 sm:w-7"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </span>
+          </h2>
+          <div className="mx-auto mt-3.5 max-w-4xl space-y-1 text-sm leading-relaxed text-[#433345] sm:text-[15px]">
+            <p>Preserve your beautiful memories forever!</p>
+            <p>
+              We create customized resin products, flower preservation, wedding gifts, photo frames
+              and nameplates.
+            </p>
+            <p>Every product is handmade specially for you.</p>
+          </div>
+          <div className="mt-6">
+            <a
+              href={waCustomOrderUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#1D9E4E] px-7 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#178440]"
+            >
+              <span>Order Customized Product</span>
+            </a>
           </div>
         </div>
 

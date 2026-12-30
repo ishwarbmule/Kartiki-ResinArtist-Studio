@@ -77,6 +77,134 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
+export function isValidUpiId(upiId?: string): boolean {
+  if (!upiId) return false;
+  const trimmed = upiId.trim();
+  return /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(trimmed);
+}
+
+export function buildUpiPayUri(params: {
+  upiId?: string;
+  payeeName?: string;
+  amount: number;
+  orderNumber: string;
+}): string {
+  const cleanUpi = (params.upiId || '').trim();
+  if (!isValidUpiId(cleanUpi)) return '';
+  const safeAmount = Math.max(0, Number.isFinite(params.amount) ? params.amount : 0);
+  if (safeAmount <= 0) return '';
+  const pn = (params.payeeName || 'Kartiki ResinArt Studio').trim().slice(0, 50);
+  const tn = `Order ${params.orderNumber}`.trim().slice(0, 50);
+  const query = new URLSearchParams({
+    pa: cleanUpi,
+    pn,
+    am: safeAmount.toFixed(2),
+    cu: 'INR',
+    tn,
+  });
+  return `upi://pay?${query.toString()}`;
+}
+
+export function buildConfirmedOrderWhatsAppMessage(
+  order: Pick<
+    Order,
+    'orderNumber' | 'items' | 'totalAmount' | 'customerName' | 'customerPhone' | 'customerEmail' | 'shippingAddress'
+  >,
+  businessName = 'Kartiki ResinArt Studio'
+): string {
+  const lines = order.items.map((item) => {
+    const lineTotal = item.price * item.quantity;
+    const noteSuffix = item.customNote?.trim() ? ` (Note: ${item.customNote.trim()})` : '';
+    return `• ${item.quantity}x ${item.name} – ${formatINR(lineTotal)}${noteSuffix}`;
+  });
+
+  const sections = [
+    `Hi ${businessName}!`,
+    '',
+    `I would like to confirm my order *${order.orderNumber}* placed on your website.`,
+    '',
+    `Order Summary:`,
+    `━━━━━━━━━━━━━━━━━━━━`,
+    ...lines,
+    `━━━━━━━━━━━━━━━━━━━━`,
+    `Total: ${formatINR(order.totalAmount)}`,
+    `Shipping: To be confirmed`,
+  ];
+
+  if (order.customerName?.trim()) {
+    sections.push('', `Name: ${order.customerName.trim()}`);
+  }
+  if (order.customerPhone?.trim()) {
+    sections.push(`Phone: ${order.customerPhone.trim()}`);
+  }
+  if (order.customerEmail?.trim()) {
+    sections.push(`Email: ${order.customerEmail.trim()}`);
+  }
+  if (order.shippingAddress?.trim()) {
+    sections.push(`Shipping Address: ${order.shippingAddress.trim()}`);
+  }
+
+  sections.push(
+    '',
+    `Please share the payment confirmation details (UPI / QR) so we can confirm and process my order. Thank you!`
+  );
+
+  return sections.join('\n');
+}
+
+export function buildCustomerPaymentWhatsAppMessage(
+  order: Pick<Order, 'orderNumber' | 'items' | 'totalAmount' | 'customerName'>,
+  upiId?: string,
+  businessName = 'Kartiki ResinArt Studio',
+  customNote?: string
+): string {
+  const name = order.customerName?.trim() || 'there';
+  const itemsList = order.items
+    .map((item) => `• ${item.quantity}x ${item.name} – ${formatINR(item.price * item.quantity)}`)
+    .join('\n');
+  const sections = [
+    `Namaste ${name}!`,
+    '',
+    `Thank you for your order with *${businessName}*!`,
+    `Order Number: *${order.orderNumber}*`,
+    '',
+    `Order Summary:`,
+    itemsList,
+    '',
+    `Amount Payable: *${formatINR(order.totalAmount)}*`,
+  ];
+  if (isValidUpiId(upiId)) {
+    sections.push(`UPI ID: *${upiId!.trim()}*`);
+  }
+  if (customNote?.trim()) {
+    sections.push('', customNote.trim());
+  }
+  sections.push(
+    '',
+    `I am sharing your Order Placed PDF invoice with the exact-amount UPI QR code attached.`,
+    `Please scan & pay ${formatINR(order.totalAmount)} and send a payment screenshot here to confirm your order.`,
+    `Note: Cash on Delivery (COD) is not available. You may also request a quick video call before making payment.`,
+    '',
+    `Thank you!`,
+    `— ${businessName}`
+  );
+  return sections.join('\n');
+}
+
+export function buildCustomOrderInquiryMessage(
+  businessName = 'Kartiki ResinArt Studio'
+): string {
+  return [
+    `Hi ${businessName}!`,
+    '',
+    `I would like to order a customized resin product.`,
+    `I am interested in: (flower preservation / wedding gift / photo frame / nameplate / other)`,
+    '',
+    `Please share options, customization timeline, and pricing.`,
+    `Thank you!`,
+  ].join('\n');
+}
+
 export function filterAndSortProducts(
   products: Product[],
   options: ProductFilterOptions = {}

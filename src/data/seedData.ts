@@ -623,6 +623,8 @@ export const initialSiteContent: SiteContent = {
   whatsappNumber: '919226615459',
   displayPhone: '+919226615459',
   email: 'kartikiresinartist31@gmail.com',
+  upiId: '',
+  upiPayeeName: 'Kartiki ResinArt Studio',
   address: 'Studio 14, Kothrud Artisans Lane, Pune, Maharashtra 411038',
   businessHours: 'Monday – Saturday, 10:00 AM – 7:00 PM IST',
   instagramHandle: '@kartiki_resinart_studio',

@@ -82,6 +82,7 @@ export interface OrderItem {
   name: string;
   price: number;
   quantity: number;
+  image?: string;
   customNote?: string;
 }
 
@@ -176,6 +177,7 @@ export interface EmailLog {
     | 'password-changed'
     | 'order-confirmation'
     | 'order-status'
+    | 'payment-pdf'
     | 'contact-inquiry'
     | 'restock-alert'
     | 'custom-admin';
@@ -193,6 +195,8 @@ export interface SiteContent {
   whatsappNumber: string;
   displayPhone: string;
   email: string;
+  upiId?: string;
+  upiPayeeName?: string;
   address: string;
   businessHours: string;
   instagramHandle: string;
