@@ -129,7 +129,7 @@ export function Navbar() {
             </button>
           </div>
 
-          {/* Center on Mobile / Left on Desktop: Brand Mark + Wordmark */}
+          {/* Center on Mobile / Left on Desktop: Brand Logo */}
           <a
             href="/"
             onClick={(e) => {
@@ -137,42 +137,15 @@ export function Navbar() {
               setMobileMenuOpen(false);
               navigate('/');
             }}
-            className="justify-self-center flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#6A1B6D] md:justify-self-auto"
+            aria-label={siteContent.brandName}
+            className="justify-self-center flex items-center whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#6A1B6D] md:justify-self-auto"
           >
-            {siteContent.logoUrl ? (
-              <img
-                src={siteContent.logoUrl}
-                alt={siteContent.brandName}
-                className="h-8 w-8 rounded-lg object-cover sm:h-9 sm:w-9"
-              />
-            ) : (
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 32 32"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0 sm:h-7 sm:w-7"
-              >
-                <path
-                  d="M16 3C16 3 7 13.5 7 20C7 24.97 11.03 29 16 29C20.97 29 25 24.97 25 20C25 13.5 16 3 16 3Z"
-                  fill="#6A1B6D"
-                />
-                <path
-                  d="M16 9C16 9 11.5 15 11.5 19.2C11.5 21.7 13.5 23.7 16 23.7C18.5 23.7 20.5 21.7 20.5 19.2C20.5 15 16 9 16 9Z"
-                  stroke="#C59B38"
-                  strokeWidth="1.6"
-                />
-              </svg>
-            )}
-            <span className="flex flex-col leading-none md:flex-row md:items-baseline md:gap-1.5">
-              <span className="font-display text-base font-bold tracking-tight text-[#6A1B6D] sm:text-xl lg:text-2xl">
-                KARTIKI
-              </span>
-              <span className="text-[10px] font-bold tracking-[0.18em] text-[#C59B38] md:font-display md:text-xl md:tracking-tight lg:text-2xl">
-                RESINART
-              </span>
-            </span>
+            <img
+              src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+              alt={siteContent.brandName}
+              referrerPolicy="no-referrer"
+              className="h-10 w-auto max-w-[155px] object-contain sm:h-11 sm:max-w-[180px] md:h-12 md:max-w-[200px]"
+            />
           </a>
 
           {/* Desktop Navigation Links */}

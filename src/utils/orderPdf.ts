@@ -1,12 +1,13 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import type { Order, SiteContent } from '../types/store';
-import { buildUpiPayUri, isValidUpiId } from './commerce';
+import { buildUpiPayUri, isValidUpiId } from './commerce.js';
 
 export interface OrderPdfOptions {
   siteContent?: Partial<SiteContent>;
   upiId?: string;
   upiPayeeName?: string;
+  logoDataUrl?: string;
 }
 
 export interface GeneratedOrderPdf {
@@ -99,33 +100,50 @@ export async function generateOrderPdfBytes(
 
   // Top plum header band
   doc.setFillColor(74, 21, 75); // #4A154B
-  doc.rect(0, 0, pageWidth, 34, 'F');
+  doc.rect(0, 0, pageWidth, 36, 'F');
   doc.setFillColor(212, 175, 55); // #D4AF37
-  doc.rect(0, 34, pageWidth, 2, 'F');
+  doc.rect(0, 36, pageWidth, 2, 'F');
 
-  doc.setTextColor(229, 206, 142);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('HANDMADE RESIN ART & RAW MATERIALS  *  PUNE', margin, 12);
+  const safeLogo =
+    options.logoDataUrl &&
+    (options.logoDataUrl.startsWith('data:image/jpeg;base64,') ||
+      options.logoDataUrl.startsWith('data:image/png;base64,'))
+      ? options.logoDataUrl
+      : '';
+
+  if (safeLogo) {
+    const imgFormat = safeLogo.startsWith('data:image/png;base64,') ? 'PNG' : 'JPEG';
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(margin, 6, 56, 24, 2.5, 2.5, 'F');
+    doc.addImage(safeLogo, imgFormat, margin + 3, 7.5, 50, 21);
+  } else {
+    doc.setTextColor(229, 206, 142);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('HANDMADE RESIN ART & RAW MATERIALS  *  PUNE', margin, 13);
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text(brandName, margin, 23);
+  }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.text(brandName, margin, 22);
-
+  doc.setFontSize(10.5);
+  doc.text(safePdfText(`ORDER #${order.orderNumber}`), pageWidth - margin, 15.5, { align: 'right' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(safePdfText(`ORDER #${order.orderNumber}`), pageWidth - margin, 16, { align: 'right' });
   doc.setFontSize(8.5);
+  doc.setTextColor(235, 220, 230);
   doc.text(
     safePdfText(`Date: ${(order.createdAt || new Date().toISOString()).slice(0, 10)}`),
     pageWidth - margin,
     22,
     { align: 'right' }
   );
-  doc.text(safePdfText(`Status: ${order.status}`), pageWidth - margin, 27.5, { align: 'right' });
+  doc.text(safePdfText(`Status: ${order.status}`), pageWidth - margin, 28, { align: 'right' });
 
-  y = 46;
+  y = 48;
 
   // Banner callout: We Have Received Your Order
   doc.setFillColor(252, 248, 250);
@@ -410,11 +428,24 @@ export async function generateOrderPdfBytes(
   };
 }
 
+async function loadBrowserLogoDataUrl(): Promise<string> {
+  if (typeof fetch !== 'function') return '';
+  try {
+    const res = await fetch('/images/kartiki-logo.jpg');
+    if (!res.ok) return '';
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return `data:image/jpeg;base64,${bytesToBase64(buf)}`;
+  } catch {
+    return '';
+  }
+}
+
 export async function downloadOrderPdf(
   order: Order,
   options: OrderPdfOptions = {}
 ): Promise<GeneratedOrderPdf> {
-  const generated = await generateOrderPdfBytes(order, options);
+  const logoDataUrl = options.logoDataUrl ?? (await loadBrowserLogoDataUrl());
+  const generated = await generateOrderPdfBytes(order, { ...options, logoDataUrl });
   const copy = new Uint8Array(generated.bytes);
   const blob = new Blob([copy], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);

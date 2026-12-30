@@ -173,6 +173,10 @@ function normalizeDbShape(db: StoreDatabase): { db: StoreDatabase; dirty: boolea
     db.passwordResets = [];
     dirty = true;
   }
+  if (!db.siteContent.logoUrl || !db.siteContent.logoUrl.trim()) {
+    db.siteContent.logoUrl = '/images/kartiki-logo.png';
+    dirty = true;
+  }
   if (!db.siteContent.offerBanners) {
     db.siteContent.offerBanners = initialSiteContent.offerBanners;
     dirty = true;
@@ -1462,10 +1466,21 @@ export function createApiApp(): express.Express {
         (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
       const storeUrl = `${reqProto}://${reqHost}`;
 
+      let logoDataUrl = '';
+      try {
+        const logoPath = path.resolve(__dirname, 'public', 'images', 'kartiki-logo.jpg');
+        if (fs.existsSync(logoPath)) {
+          logoDataUrl = `data:image/jpeg;base64,${fs.readFileSync(logoPath).toString('base64')}`;
+        }
+      } catch {
+        logoDataUrl = '';
+      }
+
       const pdf = await generateOrderPdfBytes(order, {
         siteContent: db.siteContent,
         upiId: db.siteContent.upiId,
         upiPayeeName: db.siteContent.upiPayeeName,
+        logoDataUrl,
       });
 
       const paymentMail = buildPaymentPdfEmail(order, {

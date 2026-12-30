@@ -4,7 +4,7 @@ import {
   buildUpiPayUri,
   buildWhatsAppUrl,
   isValidUpiId,
-} from './commerce';
+} from './commerce.js';
 
 export interface OrderEmailOptions {
   siteContent?: Partial<SiteContent>;
@@ -77,7 +77,13 @@ function safeDataImageUrl(dataUrl?: string): string {
   return '';
 }
 
-function wrapEmailLayout(title: string, preheader: string, bodyHtml: string): string {
+function wrapEmailLayout(
+  title: string,
+  preheader: string,
+  bodyHtml: string,
+  storeUrl = 'https://kartiki-resinartist-studio.vercel.app'
+): string {
+  const logoSrc = resolveAbsoluteAssetUrl('/images/kartiki-logo.jpg', storeUrl);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -92,7 +98,14 @@ function wrapEmailLayout(title: string, preheader: string, bodyHtml: string): st
       <td align="center">
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #EBDCE6;border-radius:16px;overflow:hidden;">
           <tr>
-            <td style="background:linear-gradient(135deg,#4A154B,#6A1B6D);padding:24px 28px;text-align:left;">
+            <td style="background:linear-gradient(135deg,#4A154B,#6A1B6D);padding:22px 28px;text-align:left;">
+              ${
+                logoSrc
+                  ? `<div style="display:inline-block;background-color:#FFFFFF;border-radius:10px;padding:6px 12px;margin-bottom:12px;">
+                      <img src="${escapeHtml(logoSrc)}" alt="Kartiki ResinArt Studio" height="36" style="display:block;height:36px;width:auto;max-width:170px;border:0;" />
+                    </div>`
+                  : ''
+              }
               <p style="margin:0;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#E5CE8E;font-weight:700;">Kartiki ResinArt Studio · Pune</p>
               <h1 style="margin:6px 0 0;font-family:Georgia,serif;font-size:24px;color:#FFFFFF;line-height:1.25;">${escapeHtml(title)}</h1>
             </td>
@@ -250,7 +263,7 @@ function renderBrandedOrderDocumentEmail(params: {
     /\/+$/,
     ''
   );
-  const logoUrl = resolveAbsoluteAssetUrl(site.logoUrl, storeUrl);
+  const logoUrl = resolveAbsoluteAssetUrl(site.logoUrl || '/images/kartiki-logo.jpg', storeUrl);
   const productImages = options.productImages || {};
   const effectiveUpiId = (options.upiId ?? site.upiId ?? '').trim();
   const effectivePayee = (options.upiPayeeName ?? site.upiPayeeName ?? brandName).trim();
@@ -276,7 +289,7 @@ function renderBrandedOrderDocumentEmail(params: {
   const isPaid = order.status === 'Paid' || order.status === 'Shipped' || order.status === 'Delivered';
 
   const brandMarkHtml = logoUrl
-    ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(brandName)}" style="max-height:52px;max-width:190px;display:block;border:0;" />`
+    ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(brandName)}" height="54" style="height:54px;width:auto;max-width:210px;display:block;border:0;" />`
     : `<table role="presentation" cellspacing="0" cellpadding="0">
         <tr>
           <td style="padding-right:10px;vertical-align:middle;">

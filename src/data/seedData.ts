@@ -619,7 +619,7 @@ export const initialSiteContent: SiteContent = {
   brandName: 'Kartiki ResinArt Studio',
   tagline: 'Turning Emotions Into Timeless Resin Art',
   announcementText: 'Handmade in Pune · Customized Resin Gifts & Raw Materials · Pan-India Delivery',
-  logoUrl: '',
+  logoUrl: '/images/kartiki-logo.png',
   whatsappNumber: '919226615459',
   displayPhone: '+919226615459',
   email: 'kartikiresinartist31@gmail.com',

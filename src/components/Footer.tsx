@@ -11,10 +11,23 @@ export function Footer() {
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2 lg:col-span-1">
-            <h3 className="font-display text-2xl font-bold tracking-tight">
-              KARTIKI <span className="text-[#E5CE8E]">RESINART</span>
-            </h3>
-            <p className="mt-2.5 text-sm leading-relaxed text-white/80">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/');
+              }}
+              aria-label={siteContent.brandName}
+              className="inline-block rounded-xl bg-white px-3.5 py-2 shadow-sm"
+            >
+              <img
+                src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+                alt={siteContent.brandName}
+                referrerPolicy="no-referrer"
+                className="h-12 w-auto object-contain"
+              />
+            </a>
+            <p className="mt-3 text-sm leading-relaxed text-white/80">
               {siteContent.tagline}
             </p>
             <div className="mt-5 flex items-center gap-3">

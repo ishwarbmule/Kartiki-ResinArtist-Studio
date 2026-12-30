@@ -229,10 +229,13 @@ export function OrderInvoiceModal({
               <div className="p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 border-b border-[#EFE3EB] pb-3">
                   <div>
-                    <p className="font-display text-lg font-bold text-[#4A154B]">
-                      {siteContent.brandName}
-                    </p>
-                    <p className="text-[11px] text-[#6B576D]">
+                    <img
+                      src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+                      alt={siteContent.brandName}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-auto object-contain"
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B576D]">
                       {siteContent.displayPhone} · {siteContent.email}
                     </p>
                   </div>

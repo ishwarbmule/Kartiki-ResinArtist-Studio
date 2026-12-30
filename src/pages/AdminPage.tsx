@@ -321,7 +321,16 @@ export function AdminPage() {
             </button>
           </div>
 
-          <h1 className="mt-3 font-display text-3xl font-bold text-[#241426]">
+          <div className="mt-5 mb-2 flex justify-center">
+            <img
+              src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+              alt={siteContent.brandName}
+              referrerPolicy="no-referrer"
+              className="h-14 w-auto object-contain"
+            />
+          </div>
+
+          <h1 className="mt-2 text-center font-display text-2xl font-bold text-[#241426]">
             {authView === 'login'
               ? 'Studio Admin Sign In'
               : authView === 'forgot'
@@ -883,13 +892,16 @@ export function AdminPage() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-[#C59B38]">
-                Private Studio Admin
-              </p>
-              <h1 className="truncate font-display text-lg font-bold text-[#241426] sm:text-xl">
-                {siteContent.brandName}
-              </h1>
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+                alt={siteContent.brandName}
+                referrerPolicy="no-referrer"
+                className="h-10 w-auto shrink-0 object-contain"
+              />
+              <span className="hidden sm:inline-block border-l border-[#E8D8E3] pl-3 text-[11px] font-semibold uppercase tracking-widest text-[#C59B38]">
+                Studio Admin
+              </span>
             </div>
           </div>
 
@@ -990,10 +1002,15 @@ export function AdminPage() {
           <aside className="hidden lg:block lg:col-span-3">
             <div className="sticky top-22 rounded-2xl border border-[#ECE0E9] bg-white p-5">
               <div className="border-b border-[#EFE3EB] pb-4">
+                <img
+                  src={siteContent.logoUrl || '/images/kartiki-logo.png'}
+                  alt={siteContent.brandName}
+                  referrerPolicy="no-referrer"
+                  className="mb-2 h-11 w-auto object-contain"
+                />
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#C59B38]">
                   Studio Control Center
                 </p>
-                <p className="mt-1 font-display text-2xl font-bold text-[#241426]">Hello Kartiki</p>
                 <p className="text-xs text-[#6B576D] truncate">{adminEmail}</p>
               </div>
 
