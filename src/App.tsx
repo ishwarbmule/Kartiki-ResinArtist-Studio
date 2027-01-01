@@ -11,6 +11,7 @@ import { WhatsAppOrderModal } from './components/WhatsAppOrderModal';
 import { NotifyStockModal } from './components/NotifyStockModal';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { HomePage } from './pages/HomePage';
+import { CategoryGroupPage } from './pages/CategoryGroupPage';
 import { ShopPage } from './pages/ShopPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { AboutPage } from './pages/AboutPage';
@@ -21,7 +22,7 @@ import { CartPage } from './pages/CartPage';
 import { AdminPage } from './pages/AdminPage';
 
 function AppRouter() {
-  const { currentPath, toast, products, siteContent } = useStore();
+  const { currentPath, toast, products, categoryGroups, siteContent } = useStore();
   const [pathname, search] = currentPath.split('?');
   const params = new URLSearchParams(search || '');
   const isAdminRoute = pathname === '/k-admin' || pathname.startsWith('/k-admin/');
@@ -34,6 +35,12 @@ function AppRouter() {
       document.title = `Shop All Resin Creations | ${brand}`;
     } else if (pathname === '/search') {
       document.title = `Search Results | ${brand}`;
+    } else if (pathname.startsWith('/group/')) {
+      const gSlug = decodeURIComponent(pathname.replace('/group/', '').split('/')[0] || '');
+      const grp = categoryGroups.find(
+        (g) => g.slug === gSlug || g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === gSlug
+      );
+      document.title = grp ? `${grp.name} Categories | ${brand}` : `Categories | ${brand}`;
     } else if (pathname.startsWith('/category/')) {
       document.title = `Collection | ${brand}`;
     } else if (pathname.startsWith('/product/')) {
@@ -57,16 +64,25 @@ function AppRouter() {
     } else if (isAdminRoute) {
       document.title = `Studio Admin Portal | ${brand}`;
     }
-  }, [isAdminRoute, pathname, products, siteContent.brandName]);
+  }, [categoryGroups, isAdminRoute, pathname, products, siteContent.brandName]);
 
   let page: React.ReactNode;
 
   if (pathname === '/' || pathname === '') {
     page = <HomePage />;
   } else if (pathname === '/shop') {
-    page = <ShopPage initialCategorySlug="all" />;
+    page = (
+      <ShopPage
+        initialGroupSlug={params.get('group') || undefined}
+        initialCategorySlug={params.get('category') || 'all'}
+        initialQuery={params.get('q') || ''}
+      />
+    );
   } else if (pathname === '/search') {
     page = <ShopPage initialCategorySlug="all" initialQuery={params.get('q') || ''} />;
+  } else if (pathname.startsWith('/group/')) {
+    const slug = decodeURIComponent(pathname.replace('/group/', '').split('/')[0] || '');
+    page = <CategoryGroupPage groupSlug={slug} />;
   } else if (pathname.startsWith('/category/')) {
     const slug = pathname.replace('/category/', '').split('/')[0] || 'all';
     page = <ShopPage initialCategorySlug={slug} />;

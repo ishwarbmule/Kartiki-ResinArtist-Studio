@@ -326,10 +326,11 @@ export function AccountPage() {
                   id="otp-code"
                   type="text"
                   inputMode="numeric"
-                  maxLength={6}
+                  autoComplete="one-time-code"
+                  maxLength={12}
                   required
                   value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="123456"
                   className="mt-1 h-12 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-center font-mono text-lg font-bold tracking-[0.4em] focus:border-[#6A1B6D] focus:outline-none"
                 />

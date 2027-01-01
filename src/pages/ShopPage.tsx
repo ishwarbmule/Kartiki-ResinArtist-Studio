@@ -5,11 +5,16 @@ import { ProductCard } from '../components/ProductCard';
 import { filterAndSortProducts, slugify } from '../utils/commerce';
 
 interface ShopPageProps {
+  initialGroupSlug?: string;
   initialCategorySlug?: string;
   initialQuery?: string;
 }
 
-export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: ShopPageProps) {
+export function ShopPage({
+  initialGroupSlug,
+  initialCategorySlug = 'all',
+  initialQuery = '',
+}: ShopPageProps) {
   const { products, categories, categoryGroups, navigate, searchQuery, setSearchQuery } = useStore();
 
   const [selectedGroup, setSelectedGroup] = useState<string>('All');
@@ -27,6 +32,17 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
     return ['All', ...Array.from(unique)];
   }, [categories, categoryGroups]);
 
+  const matchedGroupFromParam = useMemo(() => {
+    const target = (initialGroupSlug || '').trim().toLowerCase();
+    if (!target || target === 'all') return undefined;
+    return categoryGroups.find(
+      (g) =>
+        g.slug.trim().toLowerCase() === target ||
+        slugify(g.name) === target ||
+        g.name.trim().toLowerCase() === target
+    );
+  }, [categoryGroups, initialGroupSlug]);
+
   const matchedGroupFromSlug = useMemo(() => {
     if (!initialCategorySlug || initialCategorySlug === 'all') return undefined;
     return categoryGroups.find(
@@ -34,14 +50,23 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
     );
   }, [categoryGroups, initialCategorySlug]);
 
+  const matchedCategoryFromSlug = useMemo(() => {
+    if (!initialCategorySlug || initialCategorySlug === 'all') return undefined;
+    return categories.find((c) => c.slug === initialCategorySlug);
+  }, [categories, initialCategorySlug]);
+
   useEffect(() => {
     setSelectedCategorySlug(initialCategorySlug);
-    if (matchedGroupFromSlug) {
+    if (matchedGroupFromParam) {
+      setSelectedGroup(matchedGroupFromParam.name);
+    } else if (matchedGroupFromSlug) {
       setSelectedGroup(matchedGroupFromSlug.name);
+    } else if (matchedCategoryFromSlug?.group) {
+      setSelectedGroup(matchedCategoryFromSlug.group);
     } else if (initialCategorySlug === 'all') {
       setSelectedGroup('All');
     }
-  }, [initialCategorySlug, matchedGroupFromSlug]);
+  }, [initialCategorySlug, matchedCategoryFromSlug, matchedGroupFromParam, matchedGroupFromSlug]);
 
   useEffect(() => {
     if (initialQuery) {
@@ -58,7 +83,10 @@ export function ShopPage({ initialCategorySlug = 'all', initialQuery = '' }: Sho
   const filtered = filterAndSortProducts(products, {
     query: localQuery,
     group: selectedGroup,
-    categorySlug: matchedGroupFromSlug ? 'all' : selectedCategorySlug,
+    categorySlug:
+      matchedGroupFromSlug && selectedCategorySlug === initialCategorySlug
+        ? 'all'
+        : selectedCategorySlug,
     sortBy,
   });
 

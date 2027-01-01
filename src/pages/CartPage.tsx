@@ -57,6 +57,7 @@ export function CartPage() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [otpMessage, setOtpMessage] = useState('');
+  const [otpError, setOtpError] = useState('');
 
   const productImages = useMemo(() => {
     const map: Record<string, string> = {};
@@ -83,10 +84,11 @@ export function CartPage() {
 
   const handleSendCheckoutOtp = async () => {
     setFormError('');
+    setOtpError('');
     setOtpMessage('');
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFormError('Please enter a valid email address first to receive your 6-digit OTP.');
+      setOtpError('Please enter a valid email address above first to receive your 6-digit OTP.');
       return;
     }
     setOtpSending(true);
@@ -103,14 +105,14 @@ export function CartPage() {
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
       if (!res.ok) {
-        setFormError(data.error || 'Could not send OTP right now. Please try again.');
+        setOtpError(data.error || 'Could not send OTP right now. Please try again.');
         return;
       }
       setOtpSent(true);
       setOtpMessage(data.message || `6-digit OTP sent to ${cleanEmail}.`);
       showToast('OTP sent to your email');
     } catch {
-      setFormError('Network error sending OTP.');
+      setOtpError('Network error sending OTP. Please check your connection and try again.');
     } finally {
       setOtpSending(false);
     }
@@ -118,11 +120,12 @@ export function CartPage() {
 
   const handleVerifyCheckoutOtp = async () => {
     setFormError('');
+    setOtpError('');
     setOtpMessage('');
     const cleanEmail = email.trim().toLowerCase();
-    const digits = otpCode.replace(/\D/g, '');
+    const digits = otpCode.replace(/\D/g, '').slice(0, 6);
     if (digits.length !== 6) {
-      setFormError('Please enter the 6-digit OTP code from your email.');
+      setOtpError('Please enter the 6-digit OTP code from your email.');
       return;
     }
     setOtpVerifying(true);
@@ -148,19 +151,20 @@ export function CartPage() {
         error?: string;
       };
       if (!res.ok || !data.token) {
-        setFormError(data.error || 'Invalid or expired OTP code.');
+        setOtpError(data.error || 'Invalid or expired OTP code. Please try again.');
         return;
       }
       setCustomerSession(data.token, data.customer);
       setOtpSent(false);
       setOtpCode('');
+      setOtpError('');
       showToast(
         data.isNewAccount
-          ? 'Account created & verified! Placing your order...'
+          ? 'Account created & verified! You can now place your order.'
           : 'Email verified! You can now place your order.'
       );
     } catch {
-      setFormError('Network error verifying OTP.');
+      setOtpError('Network error verifying OTP. Please try again.');
     } finally {
       setOtpVerifying(false);
     }
@@ -721,6 +725,14 @@ export function CartPage() {
                       Verify your email with a 6-digit OTP to auto-create your customer account and
                       track all orders.
                     </p>
+                    {otpError && (
+                      <p
+                        role="alert"
+                        className="rounded-md bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] font-medium text-red-700"
+                      >
+                        {otpError}
+                      </p>
+                    )}
                     {otpMessage && (
                       <p className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
                         {otpMessage}
@@ -741,9 +753,16 @@ export function CartPage() {
                           <input
                             type="text"
                             inputMode="numeric"
-                            maxLength={6}
+                            autoComplete="one-time-code"
+                            maxLength={12}
                             value={otpCode}
-                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleVerifyCheckoutOtp();
+                              }
+                            }}
                             placeholder="Enter 6-digit OTP"
                             className="h-10 flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 font-mono text-sm tracking-widest focus:border-[#6A1B6D] focus:outline-none"
                           />

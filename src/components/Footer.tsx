@@ -1,9 +1,9 @@
 import { Instagram, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { sanitizeWhatsAppPhone } from '../utils/commerce';
+import { sanitizeWhatsAppPhone, slugify } from '../utils/commerce';
 
 export function Footer() {
-  const { navigate, siteContent } = useStore();
+  const { navigate, siteContent, categoryGroups } = useStore();
   const waHref = `https://wa.me/${sanitizeWhatsAppPhone(siteContent.whatsappNumber)}`;
 
   return (
@@ -88,30 +88,23 @@ export function Footer() {
                   Shop All Products
                 </a>
               </li>
-              <li>
-                <a
-                  href="/category/finished-products"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/category/finished-products');
-                  }}
-                  className="hover:text-[#E5CE8E]"
-                >
-                  Finished Resin Art
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/category/raw-materials"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/category/raw-materials');
-                  }}
-                  className="hover:text-[#E5CE8E]"
-                >
-                  Resin Raw Materials
-                </a>
-              </li>
+              {categoryGroups.slice(0, 3).map((grp) => {
+                const grpSlug = grp.slug || slugify(grp.name);
+                return (
+                  <li key={grp.id}>
+                    <a
+                      href={`/group/${encodeURIComponent(grpSlug)}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(`/group/${encodeURIComponent(grpSlug)}`);
+                      }}
+                      className="hover:text-[#E5CE8E]"
+                    >
+                      {grp.name}
+                    </a>
+                  </li>
+                );
+              })}
               <li>
                 <a
                   href="/about"

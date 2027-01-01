@@ -708,7 +708,12 @@ export async function readNeonDb(
   const passwordResets: PasswordResetRecord[] = (resetRows as Array<Record<string, any>>).map(
     (r) => ({
       email: String(r.email),
-      role: r.role === 'admin' ? 'admin' : 'customer',
+      role:
+        r.role === 'admin'
+          ? 'admin'
+          : r.role === 'customer-otp'
+            ? 'customer-otp'
+            : 'customer',
       codeHash: String(r.code_hash),
       expiresAt: Number(r.expires_at),
     })

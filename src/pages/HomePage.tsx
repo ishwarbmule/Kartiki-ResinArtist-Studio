@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -9,6 +9,8 @@ import {
   Instagram,
   MessageCircle,
   Play,
+  Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -29,29 +31,45 @@ export function HomePage() {
   const [openFaqId, setOpenFaqId] = useState<string>(siteContent.faqs[0]?.id || '');
   const [activeOfferIdx, setActiveOfferIdx] = useState(0);
   const [activeReel, setActiveReel] = useState<InstagramPost | null>(null);
-  const [selectedHomeGroup, setSelectedHomeGroup] = useState<string>('');
-  const [selectedSubCategorySlug, setSelectedSubCategorySlug] = useState<string>('');
+  const [selectedGroup, setSelectedGroup] = useState<string>('All');
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>('all');
+  const [productQuery, setProductQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<'featured' | 'newest' | 'price-asc' | 'price-desc'>('featured');
 
-  const subCategoriesForSelectedGroup = selectedHomeGroup
-    ? categories.filter(
-        (c) => c.group.trim().toLowerCase() === selectedHomeGroup.trim().toLowerCase()
-      )
-    : [];
+  const groupTabs = useMemo(() => {
+    const unique = new Set<string>(categoryGroups.map((g) => g.name));
+    categories.forEach((c) => {
+      if (c.group && c.group.trim()) unique.add(c.group.trim());
+    });
+    return ['All', ...Array.from(unique)];
+  }, [categories, categoryGroups]);
 
-  const homeProducts = filterAndSortProducts(products, {
-    group: selectedHomeGroup || 'All',
-    categorySlug: selectedSubCategorySlug || undefined,
-    sortBy: 'featured',
-  }).slice(0, 12);
+  const subCategories = useMemo(
+    () =>
+      categories.filter(
+        (c) =>
+          selectedGroup === 'All' ||
+          c.group.trim().toLowerCase() === selectedGroup.trim().toLowerCase()
+      ),
+    [categories, selectedGroup]
+  );
 
-  const handleSelectGroup = (groupName: string) => {
-    if (selectedHomeGroup === groupName) {
-      setSelectedHomeGroup('');
-      setSelectedSubCategorySlug('');
-    } else {
-      setSelectedHomeGroup(groupName);
-      setSelectedSubCategorySlug('');
-    }
+  const homeProducts = useMemo(
+    () =>
+      filterAndSortProducts(products, {
+        query: productQuery,
+        group: selectedGroup,
+        categorySlug: selectedCategorySlug,
+        sortBy,
+      }),
+    [productQuery, products, selectedCategorySlug, selectedGroup, sortBy]
+  );
+
+  const resetHomeFilters = () => {
+    setSelectedGroup('All');
+    setSelectedCategorySlug('all');
+    setProductQuery('');
+    setSortBy('featured');
   };
 
   const waDirect = `https://wa.me/${sanitizeWhatsAppPhone(siteContent.whatsappNumber)}`;
@@ -161,7 +179,7 @@ export function HomePage() {
           </button>
         </div>
 
-        {/* Category Groups (Main Cards Only — Selecting One Reveals Its Sub-Categories) */}
+        {/* Category Groups (Clicking Any Group Opens Its Dedicated Sub-Categories Page) */}
         <div
           className={`mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-5 ${
             categoryGroups.length >= 3 ? 'lg:grid-cols-3' : ''
@@ -171,7 +189,6 @@ export function HomePage() {
             const grpSlug = grp.slug || slugify(grp.name);
             const isFinished = grp.id === 'grp-finished' || grpSlug === 'finished-products';
             const isRaw = grp.id === 'grp-raw' || grpSlug === 'raw-materials';
-            const isSelected = selectedHomeGroup === grp.name;
             const subCount = categories.filter(
               (c) => c.group.trim().toLowerCase() === grp.name.trim().toLowerCase()
             ).length;
@@ -180,13 +197,8 @@ export function HomePage() {
               <button
                 key={grp.id}
                 type="button"
-                aria-expanded={isSelected}
-                onClick={() => handleSelectGroup(grp.name)}
-                className={`group relative aspect-[4/3] sm:aspect-[16/9] overflow-hidden rounded-xl border-2 text-left bg-[#241426] transition-all ${
-                  isSelected
-                    ? 'border-[#C59B38] ring-2 ring-[#6A1B6D]/30 shadow-lg'
-                    : 'border-[#ECE0E9] hover:border-[#6A1B6D]/50'
-                }`}
+                onClick={() => navigate(`/group/${encodeURIComponent(grpSlug)}`)}
+                className="group relative aspect-[4/3] sm:aspect-[16/9] overflow-hidden rounded-xl border-2 border-[#ECE0E9] text-left bg-[#241426] transition-all hover:border-[#6A1B6D]/60 hover:shadow-lg"
               >
                 {isFinished ? (
                   <LiveEditableImage
@@ -232,178 +244,179 @@ export function HomePage() {
                   </h2>
                   <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-[#F5E0A3] sm:text-xs">
                     <span>
-                      {isSelected
-                        ? 'Showing sub-categories below'
-                        : `${subCount} ${subCount === 1 ? 'category' : 'categories'} · Tap to explore`}
+                      {subCount > 0
+                        ? `${subCount} ${subCount === 1 ? 'category' : 'categories'} · Explore`
+                        : 'Explore collection'}
                     </span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform ${isSelected ? 'rotate-180' : ''}`}
-                    />
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </p>
                 </div>
               </button>
             );
           })}
         </div>
-
-        {/* Drill-Down Sub-Categories (Appears Only After Selecting a Main Group) */}
-        {selectedHomeGroup && (
-          <div className="mt-5 rounded-2xl border border-[#E8D8E3] bg-white p-4 shadow-xs sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#6A1B6D]">
-                  {selectedHomeGroup}
-                </p>
-                <h3 className="font-display text-lg font-bold text-[#241426] sm:text-xl">
-                  Choose a Category
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedHomeGroup('');
-                  setSelectedSubCategorySlug('');
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#D8C6D6] px-3 py-1.5 text-xs font-semibold text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>Clear Selection</span>
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-3.5">
-              <button
-                type="button"
-                onClick={() => setSelectedSubCategorySlug('')}
-                className={`flex flex-col items-center justify-center rounded-xl border-2 p-3 text-center transition-all ${
-                  !selectedSubCategorySlug
-                    ? 'border-[#6A1B6D] bg-[#6A1B6D] text-white'
-                    : 'border-[#ECE0E9] bg-[#FCF8FA] text-[#241426] hover:border-[#6A1B6D]/50'
-                }`}
-              >
-                <span className="text-xs font-bold sm:text-sm">All {selectedHomeGroup}</span>
-                <span
-                  className={`mt-1 text-[11px] ${
-                    !selectedSubCategorySlug ? 'text-[#F5E0A3]' : 'text-[#6B576D]'
-                  }`}
-                >
-                  {
-                    products.filter(
-                      (p) =>
-                        p.status !== 'Hidden' &&
-                        p.group.trim().toLowerCase() === selectedHomeGroup.trim().toLowerCase()
-                    ).length
-                  }{' '}
-                  items
-                </span>
-              </button>
-
-              {subCategoriesForSelectedGroup.map((cat) => {
-                const catImage =
-                  cat.image ||
-                  products.find(
-                    (p) =>
-                      (p.categoryId === cat.id || slugify(p.categoryName) === cat.slug) &&
-                      p.images?.[0]
-                  )?.images[0] ||
-                  siteContent.finishedCategoryImage;
-                const isActiveSub = selectedSubCategorySlug === cat.slug;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedSubCategorySlug(cat.slug)}
-                    className={`group flex flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
-                      isActiveSub
-                        ? 'border-[#6A1B6D] bg-[#F7E4EF]/60 shadow-xs'
-                        : 'border-[#ECE0E9] bg-white hover:border-[#6A1B6D]/40'
-                    }`}
-                  >
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#F9F3F7]">
-                      <ResilientImage
-                        src={catImage}
-                        alt={cat.name}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="px-2.5 py-2 text-center">
-                      <p
-                        className={`truncate text-xs font-semibold ${
-                          isActiveSub ? 'text-[#6A1B6D]' : 'text-[#241426]'
-                        }`}
-                      >
-                        {cat.name}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </section>
 
-      {/* 3. Products Grid (Immediate Product Discovery) */}
+      {/* 3. Our Products (All Products with Full Filter Options) */}
       <section className="border-y border-[#EBDCE6] bg-white py-8 sm:py-12">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl font-bold text-[#241426] sm:text-3xl">
-                {selectedSubCategorySlug
-                  ? subCategoriesForSelectedGroup.find((c) => c.slug === selectedSubCategorySlug)
-                      ?.name || 'Products'
-                  : selectedHomeGroup || 'Our Products'}
+                Our Products
               </h2>
-              {selectedHomeGroup && (
-                <p className="mt-0.5 text-xs text-[#6B576D]">
-                  Showing {homeProducts.length} product{homeProducts.length === 1 ? '' : 's'} in{' '}
-                  {selectedHomeGroup}
-                  {selectedSubCategorySlug
-                    ? ` · ${
-                        subCategoriesForSelectedGroup.find(
-                          (c) => c.slug === selectedSubCategorySlug
-                        )?.name || selectedSubCategorySlug
-                      }`
-                    : ''}
-                </p>
-              )}
+              <p className="mt-0.5 text-xs text-[#6B576D] tabular-nums">
+                Showing {homeProducts.length} of {visibleProductCount}{' '}
+                {visibleProductCount === 1 ? 'product' : 'products'}
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedHomeGroup && (
+            <button
+              type="button"
+              onClick={() => navigate('/shop')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#6A1B6D] hover:underline whitespace-nowrap sm:text-sm"
+            >
+              <span>Open Full Shop ({visibleProductCount})</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Filter & Search Toolbar */}
+          <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {groupTabs.map((grp) => (
                 <button
+                  key={grp}
                   type="button"
                   onClick={() => {
-                    setSelectedHomeGroup('');
-                    setSelectedSubCategorySlug('');
+                    setSelectedGroup(grp);
+                    setSelectedCategorySlug('all');
                   }}
-                  className="min-h-[36px] rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
+                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    selectedGroup === grp && selectedCategorySlug === 'all'
+                      ? 'bg-[#6A1B6D] text-white'
+                      : 'bg-white text-[#4B394D] border border-[#E8D8E3] hover:bg-[#F7E4EF]'
+                  }`}
                 >
-                  Reset Filter
+                  {grp}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => navigate('/shop')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#6A1B6D] hover:underline whitespace-nowrap sm:text-sm"
-              >
-                <span>View All ({visibleProductCount})</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A647C]" />
+                <input
+                  type="search"
+                  value={productQuery}
+                  onChange={(e) => setProductQuery(e.target.value)}
+                  placeholder="Search products..."
+                  aria-label="Search homepage products"
+                  className="h-10 w-full rounded-lg border border-[#D8C6D6] bg-white pl-9 pr-8 text-sm text-[#241426] focus:border-[#6A1B6D] focus:outline-none"
+                />
+                {productQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setProductQuery('')}
+                    aria-label="Clear search query"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A647C] hover:text-[#241426]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <SlidersHorizontal className="hidden h-4 w-4 shrink-0 text-[#6A1B6D] sm:block" />
+                <label htmlFor="home-category-select" className="sr-only">
+                  Sub-category
+                </label>
+                <select
+                  id="home-category-select"
+                  value={selectedCategorySlug}
+                  onChange={(e) => setSelectedCategorySlug(e.target.value)}
+                  className="h-10 flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm text-[#241426] focus:border-[#6A1B6D] focus:outline-none sm:flex-none"
+                >
+                  <option value="all">All Sub-Categories</option>
+                  {subCategories.map((cat) => (
+                    <option key={cat.id} value={cat.slug}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="home-sort-select" className="sr-only">
+                  Sort products
+                </label>
+                <select
+                  id="home-sort-select"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  className="h-10 flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 text-sm text-[#241426] focus:border-[#6A1B6D] focus:outline-none sm:flex-none"
+                >
+                  <option value="featured">Featured</option>
+                  <option value="newest">Newest Arrivals</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                </select>
+              </div>
             </div>
           </div>
 
+          {/* Quick Sub-Category Filter Tabs */}
+          {subCategories.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedCategorySlug('all')}
+                className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  selectedCategorySlug === 'all'
+                    ? 'border-[#6A1B6D] bg-[#F7E4EF] text-[#6A1B6D]'
+                    : 'border-[#E8D8E3] bg-white text-[#5E4B60] hover:border-[#6A1B6D]/40'
+                }`}
+              >
+                All ({filterAndSortProducts(products, { group: selectedGroup }).length})
+              </button>
+              {subCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategorySlug(cat.slug)}
+                  className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    selectedCategorySlug === cat.slug
+                      ? 'border-[#6A1B6D] bg-[#F7E4EF] text-[#6A1B6D]'
+                      : 'border-[#E8D8E3] bg-white text-[#5E4B60] hover:border-[#6A1B6D]/40'
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              ))}
+              {(selectedGroup !== 'All' || selectedCategorySlug !== 'all' || productQuery) && (
+                <button
+                  type="button"
+                  onClick={resetHomeFilters}
+                  className="ml-auto text-xs font-semibold text-[#6A1B6D] hover:underline"
+                >
+                  Reset All Filters
+                </button>
+              )}
+            </div>
+          )}
+
           {homeProducts.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-8 text-center">
+            <div className="mt-6 rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-10 text-center">
               <p className="text-sm font-semibold text-[#241426]">
-                No products in this category yet.
+                No products match your current filter.
+              </p>
+              <p className="mt-1 text-xs text-[#5E4B60]">
+                Try a different keyword or reset filters to browse all studio items.
               </p>
               <button
                 type="button"
-                onClick={() => setSelectedSubCategorySlug('')}
-                className="mt-3 rounded-lg bg-[#6A1B6D] px-4 py-2 text-xs font-semibold text-white"
+                onClick={resetHomeFilters}
+                className="mt-4 rounded-lg bg-[#6A1B6D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#561359]"
               >
-                Show All {selectedHomeGroup || 'Products'}
+                Reset All Filters
               </button>
             </div>
           ) : (
