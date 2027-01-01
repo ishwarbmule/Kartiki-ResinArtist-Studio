@@ -34,8 +34,11 @@ import type {
 } from './src/types/db.js';
 import { readNeonDb, writeNeonDb } from './src/db/neonStore.js';
 import {
+  formatResendError,
   generateOrderNumber,
   resolveCloudinaryFolder,
+  resolveResendSenderConfig,
+  sanitizeProductVariants,
   slugify,
   validateCustomerRegistration,
   validatePasswordReset,
@@ -46,6 +49,7 @@ import {
   buildForgotPasswordEmail,
   buildOrderConfirmationEmail,
   buildOrderStatusEmail,
+  buildOtpLoginEmail,
   buildPasswordChangedEmail,
   buildPaymentPdfEmail,
   buildRestockAlertEmail,
@@ -69,21 +73,195 @@ const ADMIN_EMAILS = new Set([
   'kartiki@kartikiresinart.in',
   'kartikiresinartist31@gmail.com',
 ]);
-const ADMIN_DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || 'ResinArt@2026';
+const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '');
+const ENV_ADMIN_PASSWORD = cleanEnv(process.env.ADMIN_PASSWORD);
 const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
+  cleanEnv(process.env.SESSION_SECRET) ||
   (IS_VERCEL
-    ? crypto.createHash('sha256').update(`${__dirname}:${ADMIN_DEFAULT_PASSWORD}`).digest('hex')
+    ? crypto
+        .createHash('sha256')
+        .update(`${__dirname}:${ENV_ADMIN_PASSWORD || process.env.DATABASE_URL || 'ephemeral'}`)
+        .digest('hex')
     : crypto.randomBytes(32).toString('hex'));
 
-const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '');
 const DATABASE_URL = cleanEnv(process.env.DATABASE_URL);
 const CLOUDINARY_CLOUD_NAME = cleanEnv(process.env.CLOUDINARY_CLOUD_NAME);
 const CLOUDINARY_API_KEY = cleanEnv(process.env.CLOUDINARY_API_KEY);
 const CLOUDINARY_API_SECRET = cleanEnv(process.env.CLOUDINARY_API_SECRET);
-const RESEND_API_KEY = cleanEnv(process.env.RESEND_API_KEY);
-const RESEND_FROM_EMAIL =
-  cleanEnv(process.env.RESEND_FROM_EMAIL) || 'Kartiki ResinArt Studio <onboarding@resend.dev>';
+const TEXTBEE_API_KEY = cleanEnv(process.env.TEXTBEE_API_KEY);
+const TEXTBEE_DEVICE_ID = cleanEnv(process.env.TEXTBEE_DEVICE_ID);
+
+const VALID_ORDER_STATUSES = new Set<Order['status']>([
+  'New',
+  'Confirmed',
+  'Paid',
+  'Shipped',
+  'Delivered',
+  'Cancelled',
+]);
+
+// Sliding-window in-memory rate limiter per IP + bucket
+const rateBuckets = new Map<string, number[]>();
+function createRateLimiter(maxRequests: number, windowMs: number): express.RequestHandler {
+  return (req, res, next) => {
+    const ip =
+      ((req.headers['x-forwarded-for'] as string)?.split(',')[0] || '').trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const hits = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (hits.length >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
+      return;
+    }
+    hits.push(now);
+    rateBuckets.set(key, hits);
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (v.every((ts) => now - ts >= windowMs)) rateBuckets.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+// Track OTP verification attempts per identifier
+const otpAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function safeTimingEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function getResendConfig(brandName = 'Kartiki ResinArt Studio') {
+  const apiKey = cleanEnv(process.env.RESEND_API_KEY);
+  const sender = resolveResendSenderConfig(process.env, brandName);
+  return { apiKey, sender };
+}
+
+function loadBrandLogoDataUrl(): string {
+  try {
+    const logoPath = path.resolve(__dirname, 'public', 'images', 'kartiki-logo.jpg');
+    if (fs.existsSync(logoPath)) {
+      return `data:image/jpeg;base64,${fs.readFileSync(logoPath).toString('base64')}`;
+    }
+  } catch {
+    // ignore missing logo
+  }
+  return '';
+}
+
+function detectImageMime(buf: Buffer): 'image/jpeg' | 'image/png' | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  return null;
+}
+
+function isDisallowedRemoteHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().trim();
+  if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) {
+    return true;
+  }
+  // Block bracketed IPv6 private/link-local
+  if (h.startsWith('[')) return true;
+  const ipv4Match = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function optimizeCloudinaryThumbnailUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname !== 'res.cloudinary.com') return rawUrl;
+    if (!parsed.pathname.includes('/image/upload/')) return rawUrl;
+    // Inject crisp 240x240 JPEG crop so jsPDF always embeds cleanly
+    if (parsed.pathname.includes('/f_jpg,w_240,h_240,c_fill/')) return rawUrl;
+    parsed.pathname = parsed.pathname.replace('/image/upload/', '/image/upload/f_jpg,w_240,h_240,c_fill/');
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+async function loadOrderItemImageDataUrls(
+  order: Order,
+  productImages: Record<string, string>
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  const publicRoot = path.resolve(__dirname, 'public');
+  const seenKeys = new Set<string>();
+
+  for (const item of order.items || []) {
+    const key = item.productId || item.name;
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const rawUrl = (item.image || productImages[item.productId] || '').trim();
+    if (!rawUrl) continue;
+
+    try {
+      // Strictly confined local asset paths (/images/* or /uploads/*)
+      if (rawUrl.startsWith('/images/') || rawUrl.startsWith('/uploads/')) {
+        const cleanRel = rawUrl.split('?')[0].replace(/^\/+/, '');
+        const baseDir = rawUrl.startsWith('/uploads/') ? UPLOAD_DIR : publicRoot;
+        const candidate = rawUrl.startsWith('/uploads/')
+          ? path.resolve(UPLOAD_DIR, cleanRel.replace(/^uploads\//, ''))
+          : path.resolve(publicRoot, cleanRel);
+        if (!candidate.startsWith(baseDir + path.sep)) continue;
+        if (!fs.existsSync(candidate)) continue;
+        const stat = fs.statSync(candidate);
+        if (stat.size > 2 * 1024 * 1024) continue;
+        const buf = fs.readFileSync(candidate);
+        const mime = detectImageMime(buf);
+        if (!mime) continue;
+        result[key] = `data:${mime};base64,${buf.toString('base64')}`;
+        continue;
+      }
+
+      // Remote HTTPS only, SSRF-guarded, 5s timeout, 2MB cap, JPEG/PNG verified
+      if (!rawUrl.startsWith('https://')) continue;
+      const targetUrl = optimizeCloudinaryThumbnailUrl(rawUrl);
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol !== 'https:') continue;
+      if (parsed.port && parsed.port !== '443') continue;
+      if (isDisallowedRemoteHost(parsed.hostname)) continue;
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(parsed.toString(), {
+          signal: controller.signal,
+          redirect: 'manual',
+        });
+        if (!resp.ok) continue;
+        const contentLen = Number(resp.headers.get('content-length') || 0);
+        if (contentLen > 2 * 1024 * 1024) continue;
+        const buf = Buffer.from(await resp.arrayBuffer());
+        if (buf.length > 2 * 1024 * 1024) continue;
+        const mime = detectImageMime(buf);
+        if (!mime) continue;
+        result[key] = `data:${mime};base64,${buf.toString('base64')}`;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch {
+      // Gracefully skip unreadable thumbnail without breaking PDF generation
+    }
+  }
+
+  return result;
+}
 
 const revokedTokens = new Set<string>();
 
@@ -379,23 +557,34 @@ async function sendStudioEmail(
     createdAt: new Date().toISOString(),
   };
 
-  if (RESEND_API_KEY && cleanTo) {
+  const { apiKey, sender } = getResendConfig(db.siteContent.brandName || 'Kartiki ResinArt Studio');
+
+  if (!apiKey) {
+    logEntry.status = 'logged';
+    logEntry.errorMessage = 'RESEND_API_KEY is not configured in environment variables.';
+  } else if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+    logEntry.status = 'failed';
+    logEntry.errorMessage = `Invalid recipient email address: "${cleanTo || '(empty)'}".`;
+  } else {
     try {
+      const replyToCandidate = (db.siteContent.email || 'kartikiresinartist31@gmail.com').trim();
       const payload: Record<string, unknown> = {
-        from: RESEND_FROM_EMAIL,
+        from: sender.from,
         to: [cleanTo],
-        reply_to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
         subject: params.subject,
         html: params.html,
         text: params.text,
       };
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyToCandidate)) {
+        payload.reply_to = replyToCandidate;
+      }
       if (Array.isArray(params.attachments) && params.attachments.length > 0) {
         payload.attachments = params.attachments;
       }
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${RESEND_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -405,11 +594,15 @@ async function sendStudioEmail(
       } else {
         const errText = await response.text();
         logEntry.status = 'failed';
-        logEntry.errorMessage = errText.slice(0, 220);
+        logEntry.errorMessage = formatResendError(response.status, errText, sender);
+        console.error(
+          `[Resend] Failed to send ${params.type} email to ${cleanTo} from ${sender.from}: ${logEntry.errorMessage}`
+        );
       }
     } catch (err) {
       logEntry.status = 'failed';
       logEntry.errorMessage = err instanceof Error ? err.message : 'Network error sending email';
+      console.error(`[Resend] Network error sending ${params.type} email to ${cleanTo}:`, logEntry.errorMessage);
     }
   }
 
@@ -424,6 +617,16 @@ export function createApiApp(): express.Express {
   }
 
   const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
   app.use(express.json({ limit: '30mb' }));
   app.use('/uploads', express.static(UPLOAD_DIR));
 
@@ -464,8 +667,54 @@ export function createApiApp(): express.Express {
   // ==========================================
   // ADMIN AUTH ROUTES
   // ==========================================
+  const authRateLimit = createRateLimiter(15, 10 * 60 * 1000);
+  const otpSendRateLimit = createRateLimiter(6, 10 * 60 * 1000);
+  const otpVerifyRateLimit = createRateLimiter(15, 10 * 60 * 1000);
+  const publicWriteRateLimit = createRateLimiter(20, 10 * 60 * 1000);
+
+  app.get(
+    '/api/auth/setup-status',
+    asyncHandler(async (_req, res) => {
+      const db = await readDb();
+      const hasStoredHash = Boolean(db.adminPasswordHash && db.adminPasswordSalt);
+      const needsSetup = !ENV_ADMIN_PASSWORD && !hasStoredHash;
+      res.json({ needsSetup });
+    })
+  );
+
+  app.post(
+    '/api/auth/setup',
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const hasStoredHash = Boolean(db.adminPasswordHash && db.adminPasswordSalt);
+      if (ENV_ADMIN_PASSWORD || hasStoredHash) {
+        res.status(403).json({ error: 'Admin account is already initialized. Please sign in.' });
+        return;
+      }
+      const emailInput = String(req.body?.email || '').trim().toLowerCase();
+      const newPassword = String(req.body?.password || '');
+      if (!ADMIN_EMAILS.has(emailInput)) {
+        res.status(400).json({ error: 'Please use the authorized studio owner email.' });
+        return;
+      }
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+        return;
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      db.adminPasswordSalt = salt;
+      db.adminPasswordHash = hashSecret(newPassword, salt);
+      appendActivity(db, 'Initial admin credentials configured');
+      await writeDb(db, ['adminAuth', 'activityLog']);
+      const token = issueAdminToken(emailInput);
+      res.status(201).json({ token, email: emailInput, name: 'Kartiki' });
+    })
+  );
+
   app.post(
     '/api/auth/login',
+    authRateLimit,
     asyncHandler(async (req, res) => {
       const db = await readDb();
       const emailInput = String(req.body?.email || '').trim().toLowerCase();
@@ -479,8 +728,13 @@ export function createApiApp(): express.Express {
       let valid = false;
       if (db.adminPasswordHash && db.adminPasswordSalt) {
         valid = verifySecret(passwordInput, db.adminPasswordSalt, db.adminPasswordHash);
+      } else if (ENV_ADMIN_PASSWORD) {
+        valid = safeTimingEqualString(passwordInput, ENV_ADMIN_PASSWORD);
       } else {
-        valid = passwordInput === ADMIN_DEFAULT_PASSWORD;
+        res.status(403).json({
+          error: 'Admin password is not configured yet. Please complete first-time setup or set ADMIN_PASSWORD.',
+        });
+        return;
       }
 
       if (!valid) {
@@ -511,11 +765,12 @@ export function createApiApp(): express.Express {
 
   app.post(
     '/api/auth/forgot-password',
+    authRateLimit,
     asyncHandler(async (req, res) => {
       const db = await readDb();
       const emailInput = String(req.body?.email || '').trim().toLowerCase();
       if (ADMIN_EMAILS.has(emailInput)) {
-        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const code = String(crypto.randomInt(100000, 1000000));
         const codeHash = crypto.createHash('sha256').update(code).digest('hex');
         db.passwordResets = db.passwordResets.filter(
           (r) => !(r.email === emailInput && r.role === 'admin')
@@ -594,90 +849,279 @@ export function createApiApp(): express.Express {
   );
 
   // ==========================================
-  // CUSTOMER ACCOUNT & PASSWORD RESET ROUTES
+  // PASSWORDLESS CUSTOMER OTP AUTH (+ TEXTBEE SMS HOOK)
   // ==========================================
   app.post(
-    '/api/customer/register',
+    '/api/customer/otp/send',
+    otpSendRateLimit,
     asyncHandler(async (req, res) => {
       const db = await readDb();
-      const { name, email, phone, password, address, city, pincode } = req.body || {};
-      const cleanEmail = String(email || '').trim().toLowerCase();
-      const errs = validateCustomerRegistration({
-        name: String(name || ''),
-        email: cleanEmail,
-        phone: String(phone || ''),
-        password: String(password || ''),
-      });
-      if (errs.length > 0) {
-        res.status(400).json({ error: errs.join(' ') });
+      const channel = req.body?.channel === 'phone' ? 'phone' : 'email';
+      const purpose = req.body?.purpose === 'order' ? 'order' : 'login';
+      const cleanName = String(req.body?.name || '').trim().slice(0, 80);
+
+      if (channel === 'phone') {
+        const digits = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
+        if (digits.length < 10) {
+          res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+          return;
+        }
+        if (!TEXTBEE_API_KEY || !TEXTBEE_DEVICE_ID) {
+          res.status(503).json({
+            error:
+              'SMS OTP via TextBee is coming soon. Please use Email OTP to verify your account right now.',
+            smsConfigured: false,
+          });
+          return;
+        }
+        const identifier = `phone:${digits}`;
+        const code = String(crypto.randomInt(100000, 1000000));
+        const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+        db.passwordResets = db.passwordResets.filter(
+          (r) => !(r.email === identifier && r.role === 'customer-otp')
+        );
+        db.passwordResets.push({
+          email: identifier,
+          codeHash,
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          role: 'customer-otp',
+        });
+        otpAttempts.delete(identifier);
+
+        const smsRes = await fetch(
+          `https://api.textbee.dev/api/v1/gateway/devices/${encodeURIComponent(TEXTBEE_DEVICE_ID)}/send-sms`,
+          {
+            method: 'POST',
+            headers: {
+              'x-api-key': TEXTBEE_API_KEY,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              recipients: [`+91${digits}`],
+              message: `Your ${db.siteContent.brandName || 'Kartiki ResinArt Studio'} verification code is ${code}. Valid for 10 minutes. Do not share this code.`,
+            }),
+          }
+        );
+        if (!smsRes.ok) {
+          res.status(502).json({
+            error: 'Unable to send SMS OTP right now. Please try Email OTP instead.',
+          });
+          return;
+        }
+        await writeDb(db, ['passwordResets']);
+        res.json({
+          ok: true,
+          channel: 'phone',
+          message: `A 6-digit verification code has been sent via SMS to +91${digits}.`,
+        });
         return;
       }
 
-      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-        res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
-        return;
-      }
-
-      const salt = crypto.randomBytes(16).toString('hex');
-      const newCustomer: StoredCustomer = {
-        id: `cust-${Date.now()}`,
-        name: String(name).trim(),
-        email: cleanEmail,
-        phone: String(phone).trim(),
-        address: String(address || '').trim(),
-        city: String(city || '').trim(),
-        pincode: String(pincode || '').trim(),
-        status: 'Active',
-        notes: '',
-        createdAt: new Date().toISOString(),
-        salt,
-        passwordHash: hashSecret(String(password), salt),
-      };
-
-      db.customers.unshift(newCustomer);
-
-      const welcomeMail = buildWelcomeEmail(newCustomer.name, newCustomer.email);
-      await sendStudioEmail(db, {
-        to: newCustomer.email,
-        subject: welcomeMail.subject,
-        html: welcomeMail.html,
-        text: welcomeMail.text,
-        type: 'welcome',
-      });
-
-      appendActivity(db, `New customer registered: ${newCustomer.name} (${newCustomer.email})`);
-      await writeDb(db, ['customers', 'emailLogs', 'activityLog']);
-
-      const token = issueCustomerToken(newCustomer.id, newCustomer.email);
-      res.status(201).json({ token, customer: sanitizeCustomer(newCustomer) });
-    })
-  );
-
-  app.post(
-    '/api/customer/login',
-    asyncHandler(async (req, res) => {
-      const db = await readDb();
       const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-      const password = String(req.body?.password || '');
-
-      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-      if (!customer || !customer.passwordHash || !customer.salt) {
-        res.status(401).json({ error: 'Invalid email or password.' });
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
         return;
       }
-      if (customer.status === 'Blocked') {
+
+      const existing = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (existing?.status === 'Blocked') {
         res.status(403).json({
           error: 'This account is currently restricted. Please contact +919226615459 on WhatsApp.',
         });
         return;
       }
-      if (!verifySecret(password, customer.salt, customer.passwordHash)) {
-        res.status(401).json({ error: 'Invalid email or password.' });
+
+      const code = String(crypto.randomInt(100000, 1000000));
+      const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+      db.passwordResets = db.passwordResets.filter(
+        (r) => !(r.email === cleanEmail && r.role === 'customer-otp')
+      );
+      db.passwordResets.push({
+        email: cleanEmail,
+        codeHash,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        role: 'customer-otp',
+      });
+      otpAttempts.delete(cleanEmail);
+
+      const otpMail = buildOtpLoginEmail(code, cleanName || existing?.name, purpose);
+      const log = await sendStudioEmail(db, {
+        to: cleanEmail,
+        subject: otpMail.subject,
+        html: otpMail.html,
+        text: otpMail.text,
+        type: 'otp-login',
+      });
+      appendActivity(db, `Email OTP requested for ${cleanEmail}`);
+      await writeDb(db, ['passwordResets', 'emailLogs', 'activityLog']);
+
+      if (log.status !== 'sent') {
+        res.status(502).json({
+          error: log.errorMessage || 'Could not send OTP email. Please check email settings and try again.',
+          emailStatus: log.status,
+        });
         return;
       }
 
+      res.json({
+        ok: true,
+        channel: 'email',
+        message: `A 6-digit OTP code has been sent to ${cleanEmail}. Check your inbox or spam folder.`,
+      });
+    })
+  );
+
+  app.post(
+    '/api/customer/otp/verify',
+    otpVerifyRateLimit,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const channel = req.body?.channel === 'phone' ? 'phone' : 'email';
+      const rawCode = String(req.body?.code || '').replace(/\D/g, '').trim();
+      const cleanName = String(req.body?.name || '').trim().slice(0, 80);
+      const cleanPhone = String(req.body?.phone || '').trim().slice(0, 20);
+      const cleanEmailInput = String(req.body?.email || '').trim().toLowerCase();
+      const cleanAddress = String(req.body?.address || '').trim().slice(0, 300);
+      const cleanCity = String(req.body?.city || '').trim().slice(0, 80);
+      const cleanPincode = String(req.body?.pincode || '').trim().slice(0, 12);
+
+      if (rawCode.length !== 6) {
+        res.status(400).json({ error: 'Please enter the 6-digit verification code.' });
+        return;
+      }
+
+      const identifier =
+        channel === 'phone'
+          ? `phone:${cleanPhone.replace(/\D/g, '').slice(-10)}`
+          : cleanEmailInput;
+
+      if (channel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+        res.status(400).json({ error: 'Please provide a valid email address.' });
+        return;
+      }
+
+      const now = Date.now();
+      const attempt = otpAttempts.get(identifier);
+      if (attempt && now < attempt.resetAt && attempt.count >= 5) {
+        res.status(429).json({
+          error: 'Too many invalid attempts. Please request a new OTP code.',
+        });
+        return;
+      }
+
+      const record = db.passwordResets.find(
+        (r) => r.email === identifier && r.role === 'customer-otp' && r.expiresAt > now
+      );
+      if (!record) {
+        res.status(400).json({ error: 'OTP has expired or was not found. Please request a new code.' });
+        return;
+      }
+
+      const codeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+      if (!safeTimingEqualString(codeHash, record.codeHash)) {
+        const nextCount = attempt && now < attempt.resetAt ? attempt.count + 1 : 1;
+        otpAttempts.set(identifier, { count: nextCount, resetAt: record.expiresAt });
+        res.status(400).json({
+          error: `Incorrect OTP code. ${Math.max(0, 5 - nextCount)} attempt(s) remaining.`,
+        });
+        return;
+      }
+
+      otpAttempts.delete(identifier);
+      db.passwordResets = db.passwordResets.filter(
+        (r) => !(r.email === identifier && r.role === 'customer-otp')
+      );
+
+      let customer =
+        channel === 'phone'
+          ? db.customers.find(
+              (c) => c.phone.replace(/\D/g, '').slice(-10) === cleanPhone.replace(/\D/g, '').slice(-10)
+            )
+          : db.customers.find((c) => c.email.toLowerCase() === cleanEmailInput);
+
+      let isNewAccount = false;
+      if (customer) {
+        if (customer.status === 'Blocked') {
+          res.status(403).json({
+            error: 'This account is currently restricted. Please contact +919226615459 on WhatsApp.',
+          });
+          return;
+        }
+        // Keep customer profile up to date if fields were blank
+        if (cleanName && (!customer.name || customer.name === 'Valued Customer')) {
+          customer.name = cleanName;
+        }
+        if (cleanPhone && !customer.phone) customer.phone = cleanPhone;
+        if (cleanAddress && !customer.address) customer.address = cleanAddress;
+        if (cleanCity && !customer.city) customer.city = cleanCity;
+        if (cleanPincode && !customer.pincode) customer.pincode = cleanPincode;
+      } else {
+        isNewAccount = true;
+        const emailValue =
+          channel === 'email' ? cleanEmailInput : cleanEmailInput || `${cleanPhone.replace(/\D/g, '').slice(-10)}@phone.local`;
+        customer = {
+          id: `cust-${Date.now()}`,
+          name: cleanName || (channel === 'email' ? cleanEmailInput.split('@')[0] : 'Valued Customer'),
+          email: emailValue,
+          phone: cleanPhone,
+          address: cleanAddress,
+          city: cleanCity,
+          pincode: cleanPincode,
+          status: 'Active',
+          notes: 'Created via passwordless OTP',
+          createdAt: new Date().toISOString(),
+          salt: '',
+          passwordHash: '',
+        };
+        db.customers.unshift(customer);
+        appendActivity(db, `New passwordless customer account created: ${customer.name} (${customer.email})`);
+
+        if (channel === 'email' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+          const welcomeMail = buildWelcomeEmail(customer.name, customer.email);
+          await sendStudioEmail(db, {
+            to: customer.email,
+            subject: welcomeMail.subject,
+            html: welcomeMail.html,
+            text: welcomeMail.text,
+            type: 'welcome',
+          });
+        }
+      }
+
+      await writeDb(db, ['customers', 'passwordResets', 'emailLogs', 'activityLog']);
       const token = issueCustomerToken(customer.id, customer.email);
-      res.json({ token, customer: sanitizeCustomer(customer) });
+      res.json({
+        token,
+        customer: sanitizeCustomer(customer),
+        isNewAccount,
+      });
+    })
+  );
+
+  app.get('/api/customer/otp/config', (_req, res) => {
+    res.json({
+      emailOtpEnabled: true,
+      smsOtpEnabled: Boolean(TEXTBEE_API_KEY && TEXTBEE_DEVICE_ID),
+      smsProvider: 'textbee.dev',
+    });
+  });
+
+  // Legacy customer password routes disabled in favor of passwordless OTP
+  app.post(
+    '/api/customer/register',
+    asyncHandler(async (_req, res) => {
+      res.status(410).json({
+        error: 'Password registration has been replaced with passwordless Email OTP sign-in.',
+      });
+    })
+  );
+
+  app.post(
+    '/api/customer/login',
+    asyncHandler(async (_req, res) => {
+      res.status(410).json({
+        error: 'Password login has been replaced with passwordless Email OTP sign-in.',
+      });
     })
   );
 
@@ -860,6 +1304,8 @@ export function createApiApp(): express.Express {
       (c) => c.id === payload.categoryId || c.name === payload.categoryName
     );
 
+    const safeVariants = sanitizeProductVariants(payload.variants);
+
     const newProduct: Product = {
       id: `prod-${Date.now()}`,
       sku: payload.sku?.trim() || `KRA-${String(db.products.length + 101)}`,
@@ -882,6 +1328,7 @@ export function createApiApp(): express.Express {
         cureTime: payload.specs?.cureTime || '48 Hours Studio Cured',
       },
       images: (payload.images || []).filter((u) => u.trim().length > 0).slice(0, 5),
+      variants: safeVariants,
       inStock: payload.inStock ?? true,
       status: payload.inStock === false ? 'Out of Stock' : payload.status || 'Active',
       featured: Boolean(payload.featured),
@@ -909,14 +1356,49 @@ export function createApiApp(): express.Express {
       }
 
       const payload = req.body as Partial<Product>;
+      const existing = db.products[idx];
+      const nextVariants =
+        payload.variants !== undefined
+          ? sanitizeProductVariants(payload.variants)
+          : existing.variants || [];
       const merged: Product = {
-        ...db.products[idx],
-        ...payload,
+        ...existing,
+        sku: typeof payload.sku === 'string' ? payload.sku.trim() : existing.sku,
+        name: typeof payload.name === 'string' ? payload.name.trim() : existing.name,
+        categoryId: typeof payload.categoryId === 'string' ? payload.categoryId : existing.categoryId,
+        categoryName: typeof payload.categoryName === 'string' ? payload.categoryName : existing.categoryName,
+        group: typeof payload.group === 'string' ? payload.group : existing.group,
+        subCategory: typeof payload.subCategory === 'string' ? payload.subCategory : existing.subCategory,
+        price: payload.price !== undefined ? Number(payload.price) : existing.price,
+        compareAtPrice:
+          payload.compareAtPrice !== undefined
+            ? payload.compareAtPrice
+              ? Number(payload.compareAtPrice)
+              : undefined
+            : existing.compareAtPrice,
+        description:
+          typeof payload.description === 'string' ? payload.description.trim() : existing.description,
+        highlights: Array.isArray(payload.highlights)
+          ? payload.highlights.filter((h) => typeof h === 'string' && h.trim().length > 0)
+          : existing.highlights,
         specs: {
-          ...db.products[idx].specs,
+          ...existing.specs,
           ...(payload.specs || {}),
         },
-        images: (payload.images ?? db.products[idx].images).filter((u) => u.trim().length > 0).slice(0, 5),
+        images: (Array.isArray(payload.images) ? payload.images : existing.images)
+          .filter((u) => typeof u === 'string' && u.trim().length > 0)
+          .slice(0, 5),
+        variants: nextVariants,
+        inStock: typeof payload.inStock === 'boolean' ? payload.inStock : existing.inStock,
+        status:
+          payload.status === 'Active' || payload.status === 'Out of Stock' || payload.status === 'Hidden'
+            ? payload.status
+            : existing.status,
+        featured: typeof payload.featured === 'boolean' ? payload.featured : existing.featured,
+        customizable:
+          typeof payload.customizable === 'boolean' ? payload.customizable : existing.customizable,
+        dispatchNote:
+          typeof payload.dispatchNote === 'string' ? payload.dispatchNote.trim() : existing.dispatchNote,
       };
 
       const errors = validateProductPayload(merged);
@@ -1257,9 +1739,11 @@ export function createApiApp(): express.Express {
   // ==========================================
   app.post(
     '/api/orders',
+    publicWriteRateLimit,
+    requireCustomer,
     asyncHandler(async (req, res) => {
       const db = await readDb();
-      const custSession = verifyCustomerToken(req);
+      const custSession = verifyCustomerToken(req)!;
       const {
         items,
         customerName,
@@ -1270,14 +1754,20 @@ export function createApiApp(): express.Express {
         deviceType,
       } = req.body as Partial<Order>;
 
-      if (!Array.isArray(items) || items.length === 0) {
-        res.status(400).json({ error: 'At least one item is required to place an order.' });
+      if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
+        res.status(400).json({ error: 'Please include between 1 and 50 items to place an order.' });
         return;
       }
 
-      const signedInCust = custSession
-        ? db.customers.find((c) => c.id === custSession.customerId)
-        : undefined;
+      const signedInCust = db.customers.find((c) => c.id === custSession.customerId);
+      if (!signedInCust) {
+        res.status(401).json({ error: 'Customer account not found. Please verify via OTP again.' });
+        return;
+      }
+      if (signedInCust.status === 'Blocked') {
+        res.status(403).json({ error: 'This account is restricted from placing orders.' });
+        return;
+      }
 
       const productImages: Record<string, string> = {};
       for (const prod of db.products) {
@@ -1286,21 +1776,33 @@ export function createApiApp(): express.Express {
         }
       }
 
-      const safeItems = items.map((item) => {
-        const rawImg = typeof item.image === 'string' ? item.image.trim() : '';
-        const isSafeImg =
-          rawImg.startsWith('https://') ||
-          rawImg.startsWith('http://') ||
-          rawImg.startsWith('/');
-        return {
-          productId: String(item.productId || ''),
-          name: String(item.name || 'Item'),
-          price: Math.max(0, Number(item.price || 0)),
-          quantity: Math.max(1, Math.floor(Number(item.quantity || 1))),
-          image: isSafeImg ? rawImg : productImages[item.productId] || undefined,
-          customNote: typeof item.customNote === 'string' ? item.customNote.trim() || undefined : undefined,
-        };
-      });
+      // Server-authoritative item lookup & pricing (never trust client price)
+      const safeItems: Order['items'] = [];
+      for (const item of items) {
+        const productId = String(item.productId || '').trim();
+        const product = db.products.find((p) => p.id === productId);
+        if (!product) {
+          res.status(400).json({ error: 'One or more products in your bag are no longer available.' });
+          return;
+        }
+        const qty = Math.min(50, Math.max(1, Math.floor(Number(item.quantity || 1))));
+        const requestedVariantId = typeof item.variantId === 'string' ? item.variantId.trim() : '';
+        const matchedVariant = requestedVariantId
+          ? (product.variants || []).find((v) => v.id === requestedVariantId)
+          : undefined;
+        const unitPrice = matchedVariant ? matchedVariant.price : product.price;
+        safeItems.push({
+          productId: product.id,
+          name: product.name,
+          variantId: matchedVariant?.id || undefined,
+          variantLabel: matchedVariant?.label || undefined,
+          price: Math.max(0, Number(unitPrice)),
+          quantity: qty,
+          image: product.images?.[0] || productImages[product.id] || undefined,
+          customNote:
+            typeof item.customNote === 'string' ? item.customNote.trim().slice(0, 400) || undefined : undefined,
+        });
+      }
 
       const authoritativeTotal = safeItems.reduce(
         (sum, item) => sum + item.price * item.quantity,
@@ -1311,25 +1813,27 @@ export function createApiApp(): express.Express {
         id: `ord-${Date.now()}`,
         orderNumber: generateOrderNumber(db.orders.length),
         createdAt: new Date().toISOString(),
-        customerId: signedInCust?.id,
-        customerName: customerName?.trim() || signedInCust?.name || 'WhatsApp Customer',
-        customerPhone: customerPhone?.trim() || signedInCust?.phone || '',
-        customerEmail: customerEmail?.trim() || signedInCust?.email || '',
+        customerId: signedInCust.id,
+        customerName: customerName?.trim().slice(0, 80) || signedInCust.name || 'Customer',
+        customerPhone: customerPhone?.trim().slice(0, 20) || signedInCust.phone || '',
+        customerEmail:
+          (customerEmail?.trim() || signedInCust.email || '').toLowerCase().slice(0, 120),
         shippingAddress:
-          shippingAddress?.trim() ||
-          (signedInCust?.address
+          shippingAddress?.trim().slice(0, 400) ||
+          (signedInCust.address
             ? `${signedInCust.address}, ${signedInCust.city} ${signedInCust.pincode}`.trim()
             : ''),
         items: safeItems,
         totalAmount: authoritativeTotal,
         status: 'New',
         deviceType: deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
-        whatsappMessage: whatsappMessage || '',
+        whatsappMessage: typeof whatsappMessage === 'string' ? whatsappMessage.slice(0, 2000) : '',
         internalNotes: '',
       };
 
-      if (signedInCust) {
-        signedInCust.lastOrderAt = newOrder.createdAt;
+      signedInCust.lastOrderAt = newOrder.createdAt;
+      if (newOrder.customerPhone && !signedInCust.phone) {
+        signedInCust.phone = newOrder.customerPhone;
       }
 
       db.orders.unshift(newOrder);
@@ -1343,6 +1847,22 @@ export function createApiApp(): express.Express {
         (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
       const storeUrl = `${reqProto}://${reqHost}`;
 
+      let receiptAttachments: Array<{ filename: string; content: string }> | undefined;
+      try {
+        const itemImageDataUrls = await loadOrderItemImageDataUrls(newOrder, productImages);
+        const pdf = await generateOrderPdfBytes(newOrder, {
+          siteContent: db.siteContent,
+          upiId: db.siteContent.upiId,
+          upiPayeeName: db.siteContent.upiPayeeName,
+          logoDataUrl: loadBrandLogoDataUrl(),
+          productImages,
+          itemImageDataUrls,
+        });
+        receiptAttachments = [{ filename: pdf.filename, content: pdf.base64 }];
+      } catch (err) {
+        console.error('[Order PDF] Failed to generate receipt PDF for initial order email:', err);
+      }
+
       const confMail = buildOrderConfirmationEmail(newOrder, {
         siteContent: db.siteContent,
         storeUrl,
@@ -1350,28 +1870,47 @@ export function createApiApp(): express.Express {
         upiId: db.siteContent.upiId,
         upiPayeeName: db.siteContent.upiPayeeName,
       });
+
+      const studioEmail = (db.siteContent.email || 'kartikiresinartist31@gmail.com').trim();
+      let customerEmailLog: EmailLog | null = null;
       if (newOrder.customerEmail) {
-        await sendStudioEmail(db, {
+        customerEmailLog = await sendStudioEmail(db, {
           to: newOrder.customerEmail,
           subject: confMail.subject,
           html: confMail.html,
           text: confMail.text,
           type: 'order-confirmation',
+          attachments: receiptAttachments,
         });
       }
-      await sendStudioEmail(db, {
-        to: db.siteContent.email || 'kartikiresinartist31@gmail.com',
-        subject: `[Studio Alert] ${confMail.subject}`,
-        html: confMail.html,
-        text: confMail.text,
-        type: 'order-confirmation',
-      });
+
+      // Send studio alert copy (avoid duplicate if customer used the studio's own email)
+      const isSameEmail =
+        Boolean(newOrder.customerEmail) &&
+        (newOrder.customerEmail || '').trim().toLowerCase() === studioEmail.toLowerCase();
+      if (!isSameEmail) {
+        await sendStudioEmail(db, {
+          to: studioEmail,
+          subject: `[Studio Alert] ${confMail.subject}`,
+          html: confMail.html,
+          text: confMail.text,
+          type: 'order-confirmation',
+          attachments: receiptAttachments,
+        });
+      }
 
       const orderSlices: DbSlice[] = signedInCust
         ? ['orders', 'customers', 'emailLogs', 'activityLog']
         : ['orders', 'emailLogs', 'activityLog'];
       await writeDb(db, orderSlices);
-      res.status(201).json(newOrder);
+      res.status(201).json({
+        ...newOrder,
+        receiptEmailStatus: customerEmailLog ? customerEmailLog.status : 'missing',
+        receiptEmailError:
+          customerEmailLog && customerEmailLog.status !== 'sent'
+            ? customerEmailLog.errorMessage
+            : undefined,
+      });
     })
   );
 
@@ -1395,14 +1934,26 @@ export function createApiApp(): express.Express {
         return;
       }
       const previousStatus = db.orders[idx].status;
-      db.orders[idx] = { ...db.orders[idx], ...req.body };
+      const nextPatch: Partial<Order> = {};
+      if (req.body?.status !== undefined) {
+        const candidateStatus = String(req.body.status) as Order['status'];
+        if (!VALID_ORDER_STATUSES.has(candidateStatus)) {
+          res.status(400).json({ error: 'Invalid order status.' });
+          return;
+        }
+        nextPatch.status = candidateStatus;
+      }
+      if (typeof req.body?.internalNotes === 'string') {
+        nextPatch.internalNotes = req.body.internalNotes.trim().slice(0, 1000);
+      }
+      db.orders[idx] = { ...db.orders[idx], ...nextPatch };
       const updatedOrder = db.orders[idx];
 
       appendActivity(db, `Updated order ${updatedOrder.orderNumber} → ${updatedOrder.status}`);
 
       if (
         updatedOrder.customerEmail &&
-        ((req.body.status !== undefined && req.body.status !== previousStatus) || req.body.sendEmail)
+        ((nextPatch.status !== undefined && nextPatch.status !== previousStatus) || Boolean(req.body?.sendEmail))
       ) {
         const statusMail = buildOrderStatusEmail(updatedOrder);
         await sendStudioEmail(db, {
@@ -1466,21 +2017,14 @@ export function createApiApp(): express.Express {
         (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
       const storeUrl = `${reqProto}://${reqHost}`;
 
-      let logoDataUrl = '';
-      try {
-        const logoPath = path.resolve(__dirname, 'public', 'images', 'kartiki-logo.jpg');
-        if (fs.existsSync(logoPath)) {
-          logoDataUrl = `data:image/jpeg;base64,${fs.readFileSync(logoPath).toString('base64')}`;
-        }
-      } catch {
-        logoDataUrl = '';
-      }
-
+      const itemImageDataUrls = await loadOrderItemImageDataUrls(order, productImages);
       const pdf = await generateOrderPdfBytes(order, {
         siteContent: db.siteContent,
         upiId: db.siteContent.upiId,
         upiPayeeName: db.siteContent.upiPayeeName,
-        logoDataUrl,
+        logoDataUrl: loadBrandLogoDataUrl(),
+        productImages,
+        itemImageDataUrls,
       });
 
       const paymentMail = buildPaymentPdfEmail(order, {
@@ -1799,6 +2343,7 @@ export function createApiApp(): express.Express {
   // ==========================================
   app.post(
     '/api/contact',
+    publicWriteRateLimit,
     asyncHandler(async (req, res) => {
       const db = await readDb();
       const { name, phone, email, message } = req.body as Partial<ContactMessage>;
@@ -1839,6 +2384,7 @@ export function createApiApp(): express.Express {
 
   app.post(
     '/api/notify-stock',
+    publicWriteRateLimit,
     asyncHandler(async (req, res) => {
       const db = await readDb();
       const { productId, productName, contact } = req.body as Partial<StockNotification>;
@@ -1894,6 +2440,7 @@ export function createApiApp(): express.Express {
     requireAdmin,
     asyncHandler(async (_req, res) => {
       const db = await readDb();
+      const { apiKey, sender } = getResendConfig(db.siteContent.brandName || 'Kartiki ResinArt Studio');
       res.json({
         orders: db.orders,
         customersCount: db.customers.length,
@@ -1906,10 +2453,43 @@ export function createApiApp(): express.Express {
             CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET
           ),
           cloudinaryCloudName: CLOUDINARY_CLOUD_NAME || 'kartikiresinartist (awaiting Secrets)',
-          resendConfigured: Boolean(RESEND_API_KEY),
+          resendConfigured: Boolean(apiKey),
+          resendFromEmail: sender.from,
+          resendFromSource: sender.source,
+          resendFromWarning: sender.warning,
           databaseConfigured: Boolean(DATABASE_URL),
           databaseProvider: DATABASE_URL ? 'neon-postgres' : IS_VERCEL ? 'vercel-tmp' : 'local-json',
         },
+      });
+    })
+  );
+
+  app.post(
+    '/api/admin/email/test',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const db = await readDb();
+      const targetEmail = String(req.body?.to || db.siteContent.email || '').trim();
+      if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        res.status(400).json({ error: 'Please enter a valid recipient email address.' });
+        return;
+      }
+      const { sender } = getResendConfig(db.siteContent.brandName || 'Kartiki ResinArt Studio');
+      const mail = buildWelcomeEmail('Test Recipient', targetEmail);
+      const emailLog = await sendStudioEmail(db, {
+        to: targetEmail,
+        subject: `[Test Email] ${db.siteContent.brandName || 'Kartiki ResinArt Studio'} Mail Check`,
+        html: mail.html,
+        text: `This is a test email from ${db.siteContent.brandName || 'Kartiki ResinArt Studio'} sent via ${sender.from}.`,
+        type: 'custom-admin',
+      });
+      await writeDb(db, ['emailLogs']);
+      res.json({
+        ok: emailLog.status === 'sent',
+        emailLog,
+        fromEmail: sender.from,
+        fromSource: sender.source,
+        fromWarning: sender.warning,
       });
     })
   );
@@ -1930,7 +2510,7 @@ export function createApiApp(): express.Express {
 
   // SEO endpoints
   app.get('/robots.txt', (_req, res) => {
-    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: /sitemap.xml\n`);
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /k-admin\nSitemap: /sitemap.xml\n`);
   });
 
   app.get(

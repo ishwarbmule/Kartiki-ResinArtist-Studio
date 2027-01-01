@@ -51,7 +51,8 @@ const SCHEMA_STATEMENTS = [
     customizable BOOLEAN NOT NULL DEFAULT TRUE,
     dispatch_note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    variants JSONB NOT NULL DEFAULT '[]'::jsonb
   )`,
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,
@@ -182,6 +183,9 @@ async function ensureSchemaAndSeed(
   if (!schemaInitPromise || cachedUrl !== databaseUrl) {
     schemaInitPromise = (async () => {
       await sql.transaction(SCHEMA_STATEMENTS.map((stmt) => sql.query(stmt)));
+      await sql.query(
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]'::jsonb`
+      );
 
       const seededRows = (await sql.query(
         `SELECT value FROM studio_settings WHERE key = $1`,
@@ -240,11 +244,11 @@ function buildSliceQueries(
           `INSERT INTO products (
             id, sku, slug, name, category_id, category_name, group_name, sub_category,
             price, compare_at_price, description, highlights, specs, images,
-            in_stock, status, featured, customizable, dispatch_note, created_at, sort_order
+            in_stock, status, featured, customizable, dispatch_note, created_at, sort_order, variants
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
             $9, $10, $11, $12::jsonb, $13::jsonb, $14::jsonb,
-            $15, $16, $17, $18, $19, $20, $21
+            $15, $16, $17, $18, $19, $20, $21, $22::jsonb
           )`,
           [
             p.id,
@@ -268,6 +272,7 @@ function buildSliceQueries(
             p.dispatchNote || '',
             p.createdAt || new Date().toISOString(),
             idx,
+            JSON.stringify(Array.isArray(p.variants) ? p.variants : []),
           ]
         )
       );
@@ -602,6 +607,7 @@ export async function readNeonDb(
     customizable: Boolean(r.customizable),
     dispatchNote: String(r.dispatch_note || ''),
     createdAt: String(r.created_at || ''),
+    variants: parseJsonField<Product['variants']>(r.variants, []),
   }));
 
   const categories: Category[] = (categoryRows as Array<Record<string, any>>).map((r) => ({

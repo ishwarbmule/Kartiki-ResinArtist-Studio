@@ -419,3 +419,235 @@ export function validatePasswordReset(input: {
   return errors;
 }
 
+const CONSUMER_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.in',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'icloud.com',
+  'me.com',
+  'protonmail.com',
+  'proton.me',
+  'rediffmail.com',
+  'aol.com',
+]);
+
+export interface ResendSenderConfig {
+  from: string;
+  address: string;
+  domain: string;
+  source: string;
+  isSandbox: boolean;
+  isConsumerDomain: boolean;
+  warning: string;
+}
+
+function cleanEnvValue(value?: string): string {
+  return (value || '').trim().replace(/^["']|["']$/g, '');
+}
+
+export function extractEmailAddress(value: string): string {
+  const angleMatch = value.match(/<([^>]+)>/);
+  return (angleMatch ? angleMatch[1] : value).trim().toLowerCase();
+}
+
+export function resolveResendSenderConfig(
+  env: Record<string, string | undefined>,
+  brandName = 'Kartiki ResinArt Studio'
+): ResendSenderConfig {
+  const candidates: Array<{ key: string; value: string }> = [
+    { key: 'RESEND_FROM_EMAIL', value: cleanEnvValue(env.RESEND_FROM_EMAIL) },
+    { key: 'EMAIL_FROM', value: cleanEnvValue(env.EMAIL_FROM) },
+    { key: 'FROM_EMAIL', value: cleanEnvValue(env.FROM_EMAIL) },
+    { key: 'RESEND_FROM', value: cleanEnvValue(env.RESEND_FROM) },
+  ];
+
+  const matched = candidates.find((c) => Boolean(c.value));
+  const rawFrom = matched?.value || `${brandName} <onboarding@resend.dev>`;
+  const source = matched?.key || 'default-sandbox';
+  const address = extractEmailAddress(rawFrom);
+  const domain = address.includes('@') ? address.split('@')[1].trim().toLowerCase() : '';
+  const hasDisplayName = /<[^>]+>/.test(rawFrom);
+  const from =
+    !hasDisplayName && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)
+      ? `${brandName} <${address}>`
+      : rawFrom;
+
+  const isSandbox = domain === 'resend.dev';
+  const isConsumerDomain = CONSUMER_EMAIL_DOMAINS.has(domain);
+
+  let warning = '';
+  if (!domain || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+    warning = `Invalid sender address "${rawFrom}" in ${source}. Set RESEND_FROM_EMAIL to an address on a verified Resend domain (e.g. "Kartiki ResinArt Studio <orders@yourdomain.com>").`;
+  } else if (isSandbox) {
+    warning =
+      'Using Resend sandbox sender (onboarding@resend.dev). Resend blocks customer emails from this address — verify your own domain at resend.com/domains and set RESEND_FROM_EMAIL to send receipts to customers.';
+  } else if (isConsumerDomain) {
+    warning = `Cannot send customer emails from @${domain}. Resend requires a verified custom domain (not Gmail/Yahoo/Outlook). Verify your domain at resend.com/domains and update RESEND_FROM_EMAIL.`;
+  }
+
+  return {
+    from,
+    address,
+    domain,
+    source,
+    isSandbox,
+    isConsumerDomain,
+    warning,
+  };
+}
+
+export function formatResendError(
+  status: number,
+  rawBody: string,
+  sender: ResendSenderConfig
+): string {
+  let detail = rawBody.trim();
+  try {
+    const parsed = JSON.parse(rawBody) as { message?: string; error?: string | { message?: string } };
+    if (typeof parsed.message === 'string' && parsed.message.trim()) {
+      detail = parsed.message.trim();
+    } else if (typeof parsed.error === 'string' && parsed.error.trim()) {
+      detail = parsed.error.trim();
+    } else if (
+      parsed.error &&
+      typeof parsed.error === 'object' &&
+      typeof parsed.error.message === 'string'
+    ) {
+      detail = parsed.error.message.trim();
+    }
+  } catch {
+    // keep rawBody
+  }
+
+  let hint = '';
+  if (status === 403 && sender.isSandbox) {
+    hint = ' (Fix: verify a custom domain in Resend and set RESEND_FROM_EMAIL to that domain.)';
+  } else if (status === 403 && /not verified|domain/i.test(detail)) {
+    hint = ` (Fix: verify "${sender.domain || 'your sender domain'}" in resend.com/domains.)`;
+  } else if (status === 401) {
+    hint = ' (Fix: check RESEND_API_KEY in your environment variables.)';
+  }
+
+  return `HTTP ${status}: ${detail}${hint}`.slice(0, 320);
+}
+
+export function getProductPriceRange(product: Pick<Product, 'price' | 'variants'>): {
+  min: number;
+  max: number;
+  hasVariants: boolean;
+  label: string;
+} {
+  const validVariants = (product.variants || []).filter(
+    (v) => v && typeof v.label === 'string' && v.label.trim().length > 0 && Number(v.price) > 0
+  );
+  if (validVariants.length === 0) {
+    return {
+      min: product.price,
+      max: product.price,
+      hasVariants: false,
+      label: formatINR(product.price),
+    };
+  }
+  const prices = validVariants.map((v) => Number(v.price));
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return {
+    min,
+    max,
+    hasVariants: true,
+    label: min === max ? formatINR(min) : `${formatINR(min)} – ${formatINR(max)}`,
+  };
+}
+
+export function sanitizeProductVariants(rawVariants: unknown): Array<{
+  id: string;
+  label: string;
+  optionType: string;
+  price: number;
+  compareAtPrice?: number;
+  sku?: string;
+  weight?: string;
+  dimensions?: string;
+  inStock: boolean;
+}> {
+  if (!Array.isArray(rawVariants)) return [];
+  return rawVariants
+    .slice(0, 20)
+    .map((item, idx) => {
+      const v = item as Record<string, unknown>;
+      const label = typeof v?.label === 'string' ? v.label.trim().slice(0, 60) : '';
+      const price = Number(v?.price);
+      if (!label || !Number.isFinite(price) || price <= 0) return null;
+      const compareAtRaw = v?.compareAtPrice !== undefined && v?.compareAtPrice !== '' ? Number(v.compareAtPrice) : undefined;
+      const compareAtPrice =
+        compareAtRaw !== undefined && Number.isFinite(compareAtRaw) && compareAtRaw >= price
+          ? compareAtRaw
+          : undefined;
+      const rawId = typeof v?.id === 'string' && v.id.trim() ? v.id.trim() : `var-${slugify(label) || idx + 1}-${idx + 1}`;
+      return {
+        id: rawId.slice(0, 64),
+        label,
+        optionType:
+          typeof v?.optionType === 'string' && v.optionType.trim()
+            ? v.optionType.trim().slice(0, 30)
+            : 'Weight / Size',
+        price: Math.round(price * 100) / 100,
+        compareAtPrice,
+        sku: typeof v?.sku === 'string' && v.sku.trim() ? v.sku.trim().slice(0, 40) : undefined,
+        weight: typeof v?.weight === 'string' && v.weight.trim() ? v.weight.trim().slice(0, 40) : undefined,
+        dimensions:
+          typeof v?.dimensions === 'string' && v.dimensions.trim()
+            ? v.dimensions.trim().slice(0, 60)
+            : undefined,
+        inStock: v?.inStock !== false,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+}
+
+export function buildOrderStatusWhatsAppMessage(
+  order: Pick<Order, 'orderNumber' | 'status' | 'customerName' | 'items' | 'totalAmount' | 'internalNotes'>,
+  businessName = 'Kartiki ResinArt Studio',
+  overrideNote?: string
+): string {
+  const name = order.customerName?.trim() || 'there';
+  const note = (overrideNote ?? order.internalNotes ?? '').trim();
+  const itemSummary = order.items
+    .map((i) => `• ${i.quantity}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ''} – ${formatINR(i.price * i.quantity)}`)
+    .join('\n');
+
+  const statusHeadline: Record<Order['status'], string> = {
+    New: `We have received your order request *${order.orderNumber}*! Please share confirmation here so we can finalize courier charges and UPI payment.`,
+    Confirmed: `Great news! Your order *${order.orderNumber}* is *Confirmed*! Please complete payment via UPI (${formatINR(order.totalAmount)}) and share the screenshot so we can begin processing.`,
+    Paid: `Thank you! We have received your payment of *${formatINR(order.totalAmount)}* for order *${order.orderNumber}*. Our Pune studio has started crafting & packing your order.`,
+    Shipped: `Exciting update! Your order *${order.orderNumber}* has been *Packed & Shipped*!`,
+    Delivered: `Your order *${order.orderNumber}* has been marked *Delivered*! We hope you love your handmade resin creation. Please share a photo review whenever you can!`,
+    Cancelled: `Your order *${order.orderNumber}* has been *Cancelled*. Reply here anytime if you would like to reorder or customize a new piece.`,
+  };
+
+  const sections = [
+    `Namaste ${name}!`,
+    '',
+    statusHeadline[order.status] || `Your order *${order.orderNumber}* status is now *${order.status}*.`,
+    '',
+    `Order Summary (${order.orderNumber}):`,
+    itemSummary,
+    `Total: *${formatINR(order.totalAmount)}*`,
+  ];
+
+  if (note) {
+    sections.push('', `Studio Update / Tracking: ${note}`);
+  }
+
+  if (order.status === 'Delivered') {
+    sections.push('', `Care Tip: Dust gently with a dry soft cloth and keep away from direct heat or harsh chemicals.`);
+  }
+
+  sections.push('', `Warmly,`, `— ${businessName}`);
+  return sections.join('\n');
+}
+

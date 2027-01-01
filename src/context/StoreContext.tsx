@@ -12,7 +12,9 @@ import type {
   Customer,
   Order,
   OrderItem,
+  PlacedOrderResponse,
   Product,
+  ProductVariant,
   SiteContent,
 } from '../types/store';
 import { buildWhatsAppOrderMessage, buildWhatsAppUrl } from '../utils/commerce';
@@ -39,9 +41,9 @@ interface StoreContextValue {
   bag: BagItem[];
   bagOpen: boolean;
   setBagOpen: (open: boolean) => void;
-  addToBag: (product: Product, quantity?: number, customNote?: string) => void;
-  updateBagQty: (productId: string, quantity: number) => void;
-  removeFromBag: (productId: string) => void;
+  addToBag: (product: Product, quantity?: number, customNote?: string, variant?: ProductVariant) => void;
+  updateBagQty: (bagKey: string, quantity: number) => void;
+  removeFromBag: (bagKey: string) => void;
   clearBag: () => void;
   whatsappModal: WhatsAppCheckoutState;
   closeWhatsAppModal: () => void;
@@ -54,7 +56,7 @@ interface StoreContextValue {
     items: OrderItem[],
     customerDetails: { name: string; phone: string; email?: string; shippingAddress: string },
     customerNote?: string
-  ) => Promise<Order>;
+  ) => Promise<PlacedOrderResponse>;
   notifyTargetProduct: Product | null;
   setNotifyTargetProduct: (p: Product | null) => void;
   adminToken: string | null;
@@ -296,15 +298,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [customerToken, setCustomerSession, showToast]);
 
   const addToBag = useCallback(
-    (product: Product, quantity = 1, customNote?: string) => {
+    (product: Product, quantity = 1, customNote?: string, variant?: ProductVariant) => {
+      const selectedVariant =
+        variant || (product.variants && product.variants.length > 0 ? product.variants[0] : undefined);
+      const variantId = selectedVariant?.id;
+      const bagKey = `${product.id}::${variantId || 'default'}`;
+      const unitPrice = selectedVariant ? selectedVariant.price : product.price;
       setBag((prev) => {
-        const existing = prev.find((i) => i.productId === product.id);
+        const existing = prev.find((i) => `${i.productId}::${i.variantId || 'default'}` === bagKey);
         if (existing) {
           return prev.map((i) =>
-            i.productId === product.id
+            `${i.productId}::${i.variantId || 'default'}` === bagKey
               ? {
                   ...i,
-                  quantity: Math.min(10, i.quantity + quantity),
+                  quantity: Math.min(20, i.quantity + quantity),
                   customNote: customNote?.trim() || i.customNote,
                 }
               : i
@@ -316,32 +323,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             productId: product.id,
             name: product.name,
             slug: product.slug,
-            price: product.price,
-            quantity: Math.min(10, Math.max(1, quantity)),
+            variantId: selectedVariant?.id,
+            variantLabel: selectedVariant?.label,
+            price: unitPrice,
+            quantity: Math.min(20, Math.max(1, quantity)),
             image: product.images[0] || '',
             customNote: customNote?.trim(),
           },
         ];
       });
-      showToast(`Added "${product.name}" to your WhatsApp Order Bag`);
+      const labelSuffix = selectedVariant?.label ? ` (${selectedVariant.label})` : '';
+      showToast(`Added "${product.name}${labelSuffix}" to your Order Bag`);
     },
     [showToast]
   );
 
-  const updateBagQty = useCallback((productId: string, quantity: number) => {
+  const updateBagQty = useCallback((bagKey: string, quantity: number) => {
+    const matchKey = (i: BagItem) =>
+      `${i.productId}::${i.variantId || 'default'}` === bagKey || i.productId === bagKey;
     if (quantity <= 0) {
-      setBag((prev) => prev.filter((i) => i.productId !== productId));
+      setBag((prev) => prev.filter((i) => !matchKey(i)));
       return;
     }
     setBag((prev) =>
-      prev.map((i) =>
-        i.productId === productId ? { ...i, quantity: Math.min(10, quantity) } : i
-      )
+      prev.map((i) => (matchKey(i) ? { ...i, quantity: Math.min(20, quantity) } : i))
     );
   }, []);
 
-  const removeFromBag = useCallback((productId: string) => {
-    setBag((prev) => prev.filter((i) => i.productId !== productId));
+  const removeFromBag = useCallback((bagKey: string) => {
+    setBag((prev) =>
+      prev.filter(
+        (i) => !(`${i.productId}::${i.variantId || 'default'}` === bagKey || i.productId === bagKey)
+      )
+    );
   }, []);
 
   const clearBag = useCallback(() => setBag([]), []);
@@ -409,7 +423,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       items: OrderItem[],
       customerDetails: { name: string; phone: string; email?: string; shippingAddress: string },
       customerNote?: string
-    ): Promise<Order> => {
+    ): Promise<PlacedOrderResponse> => {
       const mergedItems = customerNote?.trim()
         ? items.map((item, idx) =>
             idx === 0 && !item.customNote
@@ -445,7 +459,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(errData.error || 'Could not place your order. Please try again.');
       }
-      const order = (await res.json()) as Order;
+      const order = (await res.json()) as PlacedOrderResponse;
       if (customerToken) {
         refreshCustomerProfile();
       }

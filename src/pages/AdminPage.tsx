@@ -18,6 +18,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  MessageCircle,
   MessageSquare,
   Package,
   Plus,
@@ -47,7 +48,12 @@ import type {
   SiteContent,
   StockNotification,
 } from '../types/store';
-import { exportOrdersToCsv, formatINR } from '../utils/commerce';
+import {
+  buildOrderStatusWhatsAppMessage,
+  buildWhatsAppUrl,
+  exportOrdersToCsv,
+  formatINR,
+} from '../utils/commerce';
 
 type AdminTab =
   | 'overview'
@@ -64,6 +70,9 @@ interface IntegrationStatus {
   cloudinaryConfigured: boolean;
   cloudinaryCloudName: string;
   resendConfigured: boolean;
+  resendFromEmail?: string;
+  resendFromSource?: string;
+  resendFromWarning?: string;
   databaseConfigured?: boolean;
   databaseProvider?: 'neon-postgres' | 'vercel-tmp' | 'local-json';
 }
@@ -98,9 +107,9 @@ export function AdminPage() {
 
   // Auth & Password Reset State
   const [authView, setAuthView] = useState<'login' | 'forgot' | 'reset'>('login');
-  const [loginEmail, setLoginEmail] = useState('kartiki@kartikiresinart.in');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [resetEmail, setResetEmail] = useState('kartikiresinartist31@gmail.com');
+  const [resetEmail, setResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [resetNewPass, setResetNewPass] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -126,6 +135,12 @@ export function AdminPage() {
     databaseConfigured: false,
     databaseProvider: 'local-json',
   });
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [testEmailSending, setTestEmailSending] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Products State
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -156,6 +171,13 @@ export function AdminPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [orderNotesDraft, setOrderNotesDraft] = useState<string>('');
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
+  const [needsAdminSetup, setNeedsAdminSetup] = useState<boolean>(false);
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState<string>('');
+
+  const productImagesMap: Record<string, string> = {};
+  for (const p of products) {
+    if (p.images?.[0]) productImagesMap[p.id] = p.images[0];
+  }
 
   // Website CMS State
   const [cmsDraft, setCmsDraft] = useState<SiteContent>(siteContent);
@@ -208,6 +230,49 @@ export function AdminPage() {
   useEffect(() => {
     loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (adminToken) return;
+    fetch('/api/auth/setup-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.needsSetup) setNeedsAdminSetup(true);
+      })
+      .catch(() => {});
+  }, [adminToken]);
+
+  const handleInitialSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    if (loginPassword.length < 8) {
+      setLoginError('Choose a strong password of at least 8 characters.');
+      return;
+    }
+    if (loginPassword !== setupConfirmPassword) {
+      setLoginError('Passwords do not match.');
+      return;
+    }
+    setLoggingIn(true);
+    try {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+      const data = (await res.json()) as { token?: string; email?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setLoginError(data.error || 'Setup failed.');
+        return;
+      }
+      setNeedsAdminSetup(false);
+      setAdminSession(data.token, data.email);
+      showToast('Admin account initialized securely!');
+    } catch {
+      setLoginError('Unable to reach server.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,7 +419,67 @@ export function AdminPage() {
             </div>
           )}
 
-          {authView === 'login' && (
+          {authView === 'login' && needsAdminSetup && (
+            <form onSubmit={handleInitialSetup} className="mt-6 space-y-4">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                First-time setup: create a strong admin password (8+ characters) for your studio
+                owner email. This form locks permanently after setup.
+              </div>
+              <div>
+                <label htmlFor="admin-setup-email" className="block text-xs font-semibold text-[#241426]">
+                  Owner Admin Email
+                </label>
+                <input
+                  id="admin-setup-email"
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  required
+                  placeholder="kartikiresinartist31@gmail.com"
+                  className="mt-1 h-11 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-sm focus:border-[#6A1B6D] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-setup-pass" className="block text-xs font-semibold text-[#241426]">
+                  Create Strong Password
+                </label>
+                <input
+                  id="admin-setup-pass"
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  placeholder="Minimum 8 characters"
+                  className="mt-1 h-11 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-sm focus:border-[#6A1B6D] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-setup-confirm" className="block text-xs font-semibold text-[#241426]">
+                  Confirm Password
+                </label>
+                <input
+                  id="admin-setup-confirm"
+                  type="password"
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  placeholder="Re-enter password"
+                  className="mt-1 h-11 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-sm focus:border-[#6A1B6D] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loggingIn}
+                className="min-h-[46px] w-full rounded-lg bg-[#6A1B6D] px-5 text-sm font-semibold text-white hover:bg-[#561359] disabled:opacity-60"
+              >
+                {loggingIn ? 'Initializing...' : 'Initialize Secure Admin'}
+              </button>
+            </form>
+          )}
+
+          {authView === 'login' && !needsAdminSetup && (
             <>
               <form onSubmit={handleLogin} className="mt-6 space-y-4">
                 <div>
@@ -367,6 +492,7 @@ export function AdminPage() {
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     required
+                    placeholder="Enter studio admin email"
                     className="mt-1 h-11 w-full rounded-lg border border-[#D8C6D6] px-3.5 text-sm focus:border-[#6A1B6D] focus:outline-none"
                   />
                 </div>
@@ -394,17 +520,7 @@ export function AdminPage() {
                 </button>
               </form>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginEmail('kartiki@kartikiresinart.in');
-                    setLoginPassword('ResinArt@2026');
-                  }}
-                  className="font-semibold text-[#6A1B6D] hover:underline"
-                >
-                  Fill Demo Credentials
-                </button>
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2 text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -1127,12 +1243,16 @@ export function AdminPage() {
                       </p>
                       <p
                         className={`mt-1 font-semibold ${
-                          integrations.resendConfigured ? 'text-[#1D9E4E]' : 'text-amber-700'
+                          integrations.resendConfigured && !integrations.resendFromWarning
+                            ? 'text-[#1D9E4E]'
+                            : 'text-amber-700'
                         }`}
                       >
-                        {integrations.resendConfigured
-                          ? 'Live email dispatch active'
-                          : 'Logging formatted emails until RESEND_API_KEY Secret is added'}
+                        {!integrations.resendConfigured
+                          ? 'Logging formatted emails until RESEND_API_KEY Secret is added'
+                          : integrations.resendFromWarning
+                            ? `Connected, but sender needs setup (${integrations.resendFromEmail || 'sandbox'})`
+                            : `Live email dispatch active (${integrations.resendFromEmail || 'Resend'})`}
                       </p>
                     </div>
                   </div>
@@ -1950,7 +2070,12 @@ export function AdminPage() {
                               <p className="text-[#6B576D]">{o.customerEmail || o.customerPhone}</p>
                             </td>
                             <td className="py-3 pr-3 text-xs text-[#241426]">
-                              {o.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                              {o.items
+                                .map(
+                                  (i) =>
+                                    `${i.quantity}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ''}`
+                                )
+                                .join(', ')}
                             </td>
                             <td className="py-3 pr-3 text-right font-mono font-semibold tabular-nums text-[#241426]">
                               {formatINR(o.totalAmount)}
@@ -1974,7 +2099,21 @@ export function AdminPage() {
                               </select>
                             </td>
                             <td className="py-3 text-right">
-                              <div className="inline-flex gap-1.5">
+                              <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                {(o.customerPhone || '').replace(/\D/g, '').length >= 10 && (
+                                  <a
+                                    href={buildWhatsAppUrl(
+                                      o.customerPhone || '',
+                                      buildOrderStatusWhatsAppMessage(o, siteContent.brandName)
+                                    )}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title={`Send ${o.status} WhatsApp update`}
+                                    className="inline-flex items-center gap-1 rounded bg-[#1FA855] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#198E47]"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" /> WA Update
+                                  </a>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setInvoiceOrder(o)}
@@ -2027,7 +2166,12 @@ export function AdminPage() {
                           {o.customerName || 'WhatsApp Visitor'} · {o.createdAt.slice(0, 10)}
                         </p>
                         <p className="text-xs text-[#5E4B60]">
-                          {o.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                          {o.items
+                            .map(
+                              (i) =>
+                                `${i.quantity}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ''}`
+                            )
+                            .join(', ')}
                         </p>
                         <div className="flex items-center gap-2 pt-1">
                           <select
@@ -2097,12 +2241,35 @@ export function AdminPage() {
                     </div>
 
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <div className="rounded-xl bg-[#FCF8FA] p-4">
-                        <p className="text-xs font-semibold uppercase text-[#6B576D]">
-                          Generated WhatsApp Message
-                        </p>
-                        <pre className="mt-2 whitespace-pre-wrap font-sans text-xs text-[#241426]">
-                          {selectedOrder.whatsappMessage}
+                      <div className="rounded-xl bg-[#F2FBF5] border border-[#1FA855]/25 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold uppercase text-[#177A3E]">
+                            Status WhatsApp Update ({selectedOrder.status})
+                          </p>
+                          {(selectedOrder.customerPhone || '').replace(/\D/g, '').length >= 10 && (
+                            <a
+                              href={buildWhatsAppUrl(
+                                selectedOrder.customerPhone || '',
+                                buildOrderStatusWhatsAppMessage(
+                                  selectedOrder,
+                                  siteContent.brandName,
+                                  orderNotesDraft
+                                )
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-[#1FA855] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#198E47]"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" /> Send WhatsApp Update
+                            </a>
+                          )}
+                        </div>
+                        <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#241426]">
+                          {buildOrderStatusWhatsAppMessage(
+                            selectedOrder,
+                            siteContent.brandName,
+                            orderNotesDraft
+                          )}
                         </pre>
                       </div>
                       <div>
@@ -2110,7 +2277,7 @@ export function AdminPage() {
                           htmlFor="order-notes"
                           className="block text-xs font-semibold uppercase text-[#6B576D]"
                         >
-                          Internal Studio Notes
+                          Internal Studio Notes (Also Included in WhatsApp Update)
                         </label>
                         <textarea
                           id="order-notes"
@@ -2718,25 +2885,128 @@ export function AdminPage() {
                         <span>Resend Email Activity Log ({emailLogs.length})</span>
                       </h3>
                       <p className="text-xs text-[#6B576D]">
-                        Tracks automated Welcome, Password Reset, Order Status, Restock, and Studio
-                        emails.
+                        Tracks automated Welcome, Password Reset, Order Confirmation PDF, Payment PDF,
+                        and Status emails.
                       </p>
+                      {integrations.resendFromEmail && (
+                        <p className="mt-1 text-[11px] text-[#5E4B60]">
+                          Sender:{' '}
+                          <code className="rounded bg-[#F7E4EF] px-1.5 py-0.5 font-mono text-[#4A154B]">
+                            {integrations.resendFromEmail}
+                          </code>{' '}
+                          <span className="text-[#7A647C]">
+                            (from {integrations.resendFromSource || 'env'})
+                          </span>
+                        </p>
+                      )}
                     </div>
                     <span
                       className={`text-xs font-semibold ${
-                        integrations.resendConfigured ? 'text-[#1D9E4E]' : 'text-amber-700'
+                        integrations.resendConfigured && !integrations.resendFromWarning
+                          ? 'text-[#1D9E4E]'
+                          : 'text-amber-700'
                       }`}
                     >
-                      {integrations.resendConfigured
-                        ? 'Resend API Live'
-                        : 'Preview Log Mode (Add RESEND_API_KEY in Secrets)'}
+                      {!integrations.resendConfigured
+                        ? 'Preview Log Mode (Add RESEND_API_KEY)'
+                        : integrations.resendFromWarning
+                          ? 'Resend Connected — Sender Setup Required'
+                          : 'Resend API Live'}
                     </span>
+                  </div>
+
+                  {integrations.resendFromWarning && (
+                    <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                      <strong className="font-semibold">Why customer emails fail:</strong>{' '}
+                      {integrations.resendFromWarning}
+                    </div>
+                  )}
+
+                  {/* Quick Test Email Sender */}
+                  <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#EFE3EB] bg-[#FCF8FA] p-3">
+                    <input
+                      type="email"
+                      value={testEmailTo}
+                      onChange={(e) => setTestEmailTo(e.target.value)}
+                      placeholder="Enter any customer email to test delivery..."
+                      className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs focus:border-[#6A1B6D] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={testEmailSending || !adminToken}
+                      onClick={async () => {
+                        const recipient = (testEmailTo || siteContent.email || '').trim();
+                        if (!recipient) {
+                          setTestEmailResult({
+                            ok: false,
+                            message: 'Please enter a valid recipient email address.',
+                          });
+                          return;
+                        }
+                        setTestEmailSending(true);
+                        setTestEmailResult(null);
+                        try {
+                          const res = await fetch('/api/admin/email/test', {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${adminToken}`,
+                            },
+                            body: JSON.stringify({ to: recipient }),
+                          });
+                          const data = (await res.json().catch(() => ({}))) as {
+                            ok?: boolean;
+                            error?: string;
+                            emailLog?: EmailLog;
+                          };
+                          if (!res.ok) {
+                            setTestEmailResult({
+                              ok: false,
+                              message: data.error || 'Could not send test email.',
+                            });
+                          } else if (data.ok) {
+                            setTestEmailResult({
+                              ok: true,
+                              message: `Test email sent to ${recipient}. Check inbox / spam.`,
+                            });
+                          } else {
+                            setTestEmailResult({
+                              ok: false,
+                              message:
+                                data.emailLog?.errorMessage ||
+                                `Status: ${data.emailLog?.status || 'failed'}`,
+                            });
+                          }
+                          await loadAdminData();
+                        } catch {
+                          setTestEmailResult({
+                            ok: false,
+                            message: 'Network error while testing email delivery.',
+                          });
+                        } finally {
+                          setTestEmailSending(false);
+                        }
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6A1B6D] px-3.5 text-xs font-semibold text-white hover:bg-[#561359] disabled:opacity-60"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>{testEmailSending ? 'Sending...' : 'Send Test Email'}</span>
+                    </button>
+                    {testEmailResult && (
+                      <p
+                        className={`w-full text-[11px] font-medium ${
+                          testEmailResult.ok ? 'text-[#1D9E4E]' : 'text-red-700'
+                        }`}
+                      >
+                        {testEmailResult.message}
+                      </p>
+                    )}
                   </div>
 
                   {emailLogs.length === 0 ? (
                     <p className="mt-4 text-sm text-[#6B576D]">
-                      No emails dispatched yet. Register a customer, trigger Forgot Password, or update
-                      an order status to see live email logs.
+                      No emails dispatched yet. Register a customer, place an order, or send a test
+                      email above to see live delivery logs.
                     </p>
                   ) : (
                     <div className="mt-4 space-y-2.5">
@@ -2764,6 +3034,11 @@ export function AdminPage() {
                             {mail.createdAt.slice(0, 16).replace('T', ' ')}
                           </p>
                           <p className="mt-1 text-[#5E4B60]">{mail.previewText}</p>
+                          {mail.errorMessage && (
+                            <p className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 font-mono text-[11px] text-red-800 break-words">
+                              {mail.errorMessage}
+                            </p>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2793,6 +3068,7 @@ export function AdminPage() {
         order={invoiceOrder}
         siteContent={siteContent}
         adminToken={adminToken}
+        productImages={productImagesMap}
         onClose={() => setInvoiceOrder(null)}
         onSent={loadAdminData}
         onOpenSettings={() => {

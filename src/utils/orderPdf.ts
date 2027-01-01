@@ -8,6 +8,8 @@ export interface OrderPdfOptions {
   upiId?: string;
   upiPayeeName?: string;
   logoDataUrl?: string;
+  productImages?: Record<string, string>;
+  itemImageDataUrls?: Record<string, string>;
 }
 
 export interface GeneratedOrderPdf {
@@ -226,43 +228,81 @@ export async function generateOrderPdfBytes(
     }
   };
 
-  for (const item of order.items) {
-    const lineName = safePdfText(item.name);
-    const wrappedName = doc.splitTextToSize(lineName, contentWidth - 60);
+  for (let i = 0; i < order.items.length; i += 1) {
+    const item = order.items[i];
+    const thumbSize = 20;
+    const thumbGap = 4;
+    const textX = margin + thumbSize + thumbGap;
+    const nameMaxWidth = contentWidth - thumbSize - thumbGap - 58;
+
+    const lineName = safePdfText(
+      item.variantLabel ? `${item.name} (${item.variantLabel})` : item.name
+    );
+    const wrappedName = doc.splitTextToSize(lineName, nameMaxWidth);
     const noteText = item.customNote ? safePdfText(`Note: ${item.customNote}`) : '';
-    const wrappedNote = noteText ? doc.splitTextToSize(noteText, contentWidth - 60) : [];
-    const rowHeight = Math.max(8, wrappedName.length * 4.5 + wrappedNote.length * 3.8 + 3);
+    const wrappedNote = noteText ? doc.splitTextToSize(noteText, nameMaxWidth) : [];
+    const textHeight = wrappedName.length * 4.5 + wrappedNote.length * 3.8 + 4;
+    const rowHeight = Math.max(thumbSize + 4, textHeight);
     ensureSpace(rowHeight + 4);
+
+    // Product Thumbnail (20x20mm crisp rounded box)
+    const rawKey = `${i}`;
+    const candidateDataUrl =
+      options.itemImageDataUrls?.[rawKey] ||
+      options.itemImageDataUrls?.[item.productId] ||
+      '';
+    const isValidDataImg =
+      candidateDataUrl.startsWith('data:image/jpeg;base64,') ||
+      candidateDataUrl.startsWith('data:image/png;base64,');
+
+    doc.setFillColor(249, 243, 247);
+    doc.setDrawColor(232, 216, 227);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y - 2.5, thumbSize, thumbSize, 1.8, 1.8, 'FD');
+    if (isValidDataImg) {
+      try {
+        const fmt = candidateDataUrl.startsWith('data:image/png;base64,') ? 'PNG' : 'JPEG';
+        doc.addImage(candidateDataUrl, fmt, margin + 0.5, y - 2, thumbSize - 1, thumbSize - 1);
+      } catch {
+        // leave soft frame placeholder if image decode fails
+      }
+    } else {
+      doc.setTextColor(156, 130, 158);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.text('RESIN', margin + thumbSize / 2, y + 6.5, { align: 'center' });
+      doc.text('ART', margin + thumbSize / 2, y + 9.5, { align: 'center' });
+    }
 
     doc.setTextColor(36, 20, 38);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.text(wrappedName, margin, y);
+    doc.text(wrappedName, textX, y + 1.5);
 
     if (wrappedNote.length > 0) {
       doc.setTextColor(106, 27, 109);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
-      doc.text(wrappedNote, margin, y + wrappedName.length * 4.5);
+      doc.text(wrappedNote, textX, y + 1.5 + wrappedName.length * 4.5);
     }
 
     doc.setTextColor(36, 20, 38);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
-    doc.text(String(Number(item.quantity) || 1), pageWidth - margin - 42, y, { align: 'center' });
+    doc.text(String(Number(item.quantity) || 1), pageWidth - margin - 42, y + 1.5, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
     doc.text(
       safePdfText(pdfCurrency((Number(item.price) || 0) * (Number(item.quantity) || 1))),
       pageWidth - margin,
-      y,
+      y + 1.5,
       { align: 'right' }
     );
 
     y += rowHeight;
     doc.setDrawColor(239, 227, 235);
     doc.line(margin, y - 2, pageWidth - margin, y - 2);
-    y += 3;
+    y += 3.5;
   }
 
   // Totals Block (Right-aligned)
@@ -440,12 +480,79 @@ async function loadBrowserLogoDataUrl(): Promise<string> {
   }
 }
 
+async function loadBrowserImageAsJpegDataUrl(url: string): Promise<string> {
+  if (!url || typeof document === 'undefined' || typeof fetch !== 'function') return '';
+  if (url.startsWith('data:image/jpeg;base64,') || url.startsWith('data:image/png;base64,')) {
+    return url;
+  }
+  const cleanUrl = url.trim();
+  if (
+    !cleanUrl.startsWith('/') &&
+    !cleanUrl.startsWith('https://') &&
+    !cleanUrl.startsWith('http://')
+  ) {
+    return '';
+  }
+  try {
+    const res = await fetch(cleanUrl, { mode: 'cors' });
+    if (!res.ok) return '';
+    const blob = await res.blob();
+    // Draw onto a square canvas to convert WebP/PNG/JPEG into crisp 240x240 center-cropped JPEG
+    const bitmapUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('image decode failed'));
+        el.src = bitmapUrl;
+      });
+      const size = 240;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, size, size);
+      const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+      const drawW = img.naturalWidth * scale;
+      const drawH = img.naturalHeight * scale;
+      ctx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH);
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } finally {
+      URL.revokeObjectURL(bitmapUrl);
+    }
+  } catch {
+    return '';
+  }
+}
+
 export async function downloadOrderPdf(
   order: Order,
   options: OrderPdfOptions = {}
 ): Promise<GeneratedOrderPdf> {
   const logoDataUrl = options.logoDataUrl ?? (await loadBrowserLogoDataUrl());
-  const generated = await generateOrderPdfBytes(order, { ...options, logoDataUrl });
+  const itemImageDataUrls: Record<string, string> = { ...(options.itemImageDataUrls || {}) };
+
+  if (typeof document !== 'undefined') {
+    await Promise.all(
+      order.items.map(async (item, idx) => {
+        if (itemImageDataUrls[`${idx}`] || itemImageDataUrls[item.productId]) return;
+        const src = item.image || options.productImages?.[item.productId] || '';
+        if (!src) return;
+        const dataUrl = await loadBrowserImageAsJpegDataUrl(src);
+        if (dataUrl) {
+          itemImageDataUrls[`${idx}`] = dataUrl;
+        }
+      })
+    );
+  }
+
+  const generated = await generateOrderPdfBytes(order, {
+    ...options,
+    logoDataUrl,
+    itemImageDataUrls,
+  });
   const copy = new Uint8Array(generated.bytes);
   const blob = new Blob([copy], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);

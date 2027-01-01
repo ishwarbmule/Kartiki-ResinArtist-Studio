@@ -30,8 +30,10 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
   } = useStore();
 
   const product = products.find((p) => p.slug === slug && p.status !== 'Hidden') || products[0];
+  const variants = product?.variants || [];
 
   const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
   const [customNote, setCustomNote] = useState('');
   const [zoomOrigin, setZoomOrigin] = useState<{ x: number; y: number } | null>(null);
@@ -42,7 +44,9 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
     setActiveImgIdx(0);
     setQuantity(1);
     setCustomNote('');
-  }, [slug]);
+    const nextProd = products.find((p) => p.slug === slug && p.status !== 'Hidden') || products[0];
+    setSelectedVariantId(nextProd?.variants?.[0]?.id || '');
+  }, [slug, products]);
 
   if (!product) {
     return (
@@ -61,7 +65,20 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
 
   const gallery = product.images.length > 0 ? product.images : [''];
   const activeImage = gallery[activeImgIdx] || gallery[0];
-  const isSoldOut = !product.inStock || product.status === 'Out of Stock';
+  const activeVariant =
+    variants.length > 0
+      ? variants.find((v) => v.id === selectedVariantId) || variants[0]
+      : undefined;
+  const effectivePrice = activeVariant ? activeVariant.price : product.price;
+  const effectiveCompareAt = activeVariant
+    ? activeVariant.compareAtPrice
+    : product.compareAtPrice;
+  const effectiveDimensions = activeVariant?.dimensions || product.specs.dimensions;
+  const effectiveWeight = activeVariant?.weight || product.specs.weight;
+  const isSoldOut =
+    !product.inStock ||
+    product.status === 'Out of Stock' ||
+    (activeVariant !== undefined && activeVariant.inStock === false);
 
   const related = products
     .filter((p) => p.id !== product.id && p.status !== 'Hidden' && p.group === product.group)
@@ -82,8 +99,11 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
           {
             productId: product.id,
             name: product.name,
-            price: product.price,
+            variantId: activeVariant?.id,
+            variantLabel: activeVariant?.label,
+            price: effectivePrice,
             quantity,
+            image: product.images[0] || undefined,
             customNote: customNote.trim() || undefined,
           },
         ],
@@ -213,21 +233,63 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
               {product.name}
             </h1>
 
-            <div className="mt-3 flex items-baseline gap-3 tabular-nums">
+            <div className="mt-3 flex flex-wrap items-baseline gap-3 tabular-nums">
               <span className="text-2xl font-bold text-[#6A1B6D] sm:text-3xl">
-                {formatINR(product.price)}
+                {formatINR(effectivePrice)}
               </span>
-              {product.compareAtPrice && product.compareAtPrice > product.price && (
+              {effectiveCompareAt && effectiveCompareAt > effectivePrice && (
                 <>
                   <span className="text-base text-[#8F7C91] line-through">
-                    {formatINR(product.compareAtPrice)}
+                    {formatINR(effectiveCompareAt)}
                   </span>
                   <span className="text-xs font-semibold text-[#1D9E4E]">
-                    Save {formatINR(product.compareAtPrice - product.price)}
+                    Save {formatINR(effectiveCompareAt - effectivePrice)}
                   </span>
                 </>
               )}
             </div>
+
+            {variants.length > 0 && (
+              <div className="mt-5 rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-3.5 sm:p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#6A1B6D]">
+                    Select {activeVariant?.optionType || 'Size / Weight'}
+                  </p>
+                  <span className="text-xs font-medium text-[#5E4B60]">
+                    {activeVariant?.label}
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {variants.map((variant) => {
+                    const isSelected = activeVariant?.id === variant.id;
+                    const vOut = variant.inStock === false;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => setSelectedVariantId(variant.id)}
+                        className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-all ${
+                          isSelected
+                            ? 'border-[#6A1B6D] bg-[#6A1B6D] text-white shadow-xs'
+                            : vOut
+                              ? 'border-[#E8D8E3] bg-white text-[#9D8B9F]'
+                              : 'border-[#D8C6D6] bg-white text-[#241426] hover:border-[#6A1B6D]'
+                        }`}
+                      >
+                        <span className="text-xs font-bold leading-snug">{variant.label}</span>
+                        <span
+                          className={`mt-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                            isSelected ? 'text-[#F5E0A3]' : 'text-[#6A1B6D]'
+                          }`}
+                        >
+                          {vOut ? 'Out of stock' : formatINR(variant.price)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {product.description && (
               <p className="mt-4 text-sm leading-relaxed text-[#4D3B4F]">
@@ -304,14 +366,14 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
                     <span>
                       {ordering
                         ? 'Opening WhatsApp...'
-                        : `Order on WhatsApp · ${formatINR(product.price * quantity)}`}
+                        : `Order on WhatsApp · ${formatINR(effectivePrice * quantity)}`}
                     </span>
                   </button>
 
                   <div className="flex gap-2.5">
                     <button
                       type="button"
-                      onClick={() => addToBag(product, quantity, customNote)}
+                      onClick={() => addToBag(product, quantity, customNote, activeVariant)}
                       className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#6A1B6D] bg-white px-4 text-sm font-semibold text-[#6A1B6D] hover:bg-[#F7E4EF]/60"
                     >
                       <ShoppingBag className="h-4 w-4" />
@@ -359,11 +421,11 @@ export function ProductDetailPage({ slug }: ProductDetailPageProps) {
               <dl className="mt-3 divide-y divide-[#F2E9EF] text-sm">
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#6B576D]">Dimensions</dt>
-                  <dd className="text-right font-medium text-[#241426]">{product.specs.dimensions}</dd>
+                  <dd className="text-right font-medium text-[#241426]">{effectiveDimensions}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#6B576D]">Weight</dt>
-                  <dd className="text-right font-medium text-[#241426]">{product.specs.weight}</dd>
+                  <dd className="text-right font-medium text-[#241426]">{effectiveWeight}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#6B576D]">Material</dt>

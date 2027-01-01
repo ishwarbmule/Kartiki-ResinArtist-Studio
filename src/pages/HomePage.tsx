@@ -29,12 +29,30 @@ export function HomePage() {
   const [openFaqId, setOpenFaqId] = useState<string>(siteContent.faqs[0]?.id || '');
   const [activeOfferIdx, setActiveOfferIdx] = useState(0);
   const [activeReel, setActiveReel] = useState<InstagramPost | null>(null);
-  const [selectedHomeGroup, setSelectedHomeGroup] = useState<string>('All');
+  const [selectedHomeGroup, setSelectedHomeGroup] = useState<string>('');
+  const [selectedSubCategorySlug, setSelectedSubCategorySlug] = useState<string>('');
+
+  const subCategoriesForSelectedGroup = selectedHomeGroup
+    ? categories.filter(
+        (c) => c.group.trim().toLowerCase() === selectedHomeGroup.trim().toLowerCase()
+      )
+    : [];
 
   const homeProducts = filterAndSortProducts(products, {
-    group: selectedHomeGroup,
+    group: selectedHomeGroup || 'All',
+    categorySlug: selectedSubCategorySlug || undefined,
     sortBy: 'featured',
   }).slice(0, 12);
+
+  const handleSelectGroup = (groupName: string) => {
+    if (selectedHomeGroup === groupName) {
+      setSelectedHomeGroup('');
+      setSelectedSubCategorySlug('');
+    } else {
+      setSelectedHomeGroup(groupName);
+      setSelectedSubCategorySlug('');
+    }
+  };
 
   const waDirect = `https://wa.me/${sanitizeWhatsAppPhone(siteContent.whatsappNumber)}`;
   const waCustomOrderUrl = buildWhatsAppUrl(
@@ -143,7 +161,7 @@ export function HomePage() {
           </button>
         </div>
 
-        {/* Category Groups (Large Image Cards) */}
+        {/* Category Groups (Main Cards Only — Selecting One Reveals Its Sub-Categories) */}
         <div
           className={`mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-5 ${
             categoryGroups.length >= 3 ? 'lg:grid-cols-3' : ''
@@ -153,16 +171,22 @@ export function HomePage() {
             const grpSlug = grp.slug || slugify(grp.name);
             const isFinished = grp.id === 'grp-finished' || grpSlug === 'finished-products';
             const isRaw = grp.id === 'grp-raw' || grpSlug === 'raw-materials';
+            const isSelected = selectedHomeGroup === grp.name;
+            const subCount = categories.filter(
+              (c) => c.group.trim().toLowerCase() === grp.name.trim().toLowerCase()
+            ).length;
 
             return (
-              <a
+              <button
                 key={grp.id}
-                href={`/category/${grpSlug}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(`/category/${grpSlug}`);
-                }}
-                className="group relative aspect-[4/3] sm:aspect-[16/9] overflow-hidden rounded-xl border border-[#ECE0E9] bg-[#241426]"
+                type="button"
+                aria-expanded={isSelected}
+                onClick={() => handleSelectGroup(grp.name)}
+                className={`group relative aspect-[4/3] sm:aspect-[16/9] overflow-hidden rounded-xl border-2 text-left bg-[#241426] transition-all ${
+                  isSelected
+                    ? 'border-[#C59B38] ring-2 ring-[#6A1B6D]/30 shadow-lg'
+                    : 'border-[#ECE0E9] hover:border-[#6A1B6D]/50'
+                }`}
               >
                 {isFinished ? (
                   <LiveEditableImage
@@ -206,49 +230,115 @@ export function HomePage() {
                       grp.name
                     )}
                   </h2>
+                  <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-[#F5E0A3] sm:text-xs">
+                    <span>
+                      {isSelected
+                        ? 'Showing sub-categories below'
+                        : `${subCount} ${subCount === 1 ? 'category' : 'categories'} · Tap to explore`}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${isSelected ? 'rotate-180' : ''}`}
+                    />
+                  </p>
                 </div>
-              </a>
+              </button>
             );
           })}
         </div>
 
-        {/* Visual Sub-Category Strip (Compact Single-Row Scroll on Mobile) */}
-        {categories.length > 0 && (
-          <div className="mt-4 flex gap-2.5 overflow-x-auto pb-1 sm:mt-5 sm:gap-3.5">
-            {categories.map((cat) => {
-              const catImage =
-                cat.image ||
-                products.find(
-                  (p) =>
-                    (p.categoryId === cat.id || slugify(p.categoryName) === cat.slug) &&
-                    p.images?.[0]
-                )?.images[0] ||
-                siteContent.finishedCategoryImage;
-              return (
-                <a
-                  key={cat.id}
-                  href={`/category/${cat.slug}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate(`/category/${cat.slug}`);
-                  }}
-                  className="group flex w-28 shrink-0 flex-col overflow-hidden rounded-xl border border-[#ECE0E9] bg-white transition-all hover:border-[#6A1B6D]/40 hover:shadow-sm sm:w-36"
+        {/* Drill-Down Sub-Categories (Appears Only After Selecting a Main Group) */}
+        {selectedHomeGroup && (
+          <div className="mt-5 rounded-2xl border border-[#E8D8E3] bg-white p-4 shadow-xs sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#6A1B6D]">
+                  {selectedHomeGroup}
+                </p>
+                <h3 className="font-display text-lg font-bold text-[#241426] sm:text-xl">
+                  Choose a Category
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedHomeGroup('');
+                  setSelectedSubCategorySlug('');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8C6D6] px-3 py-1.5 text-xs font-semibold text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Clear Selection</span>
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-3.5">
+              <button
+                type="button"
+                onClick={() => setSelectedSubCategorySlug('')}
+                className={`flex flex-col items-center justify-center rounded-xl border-2 p-3 text-center transition-all ${
+                  !selectedSubCategorySlug
+                    ? 'border-[#6A1B6D] bg-[#6A1B6D] text-white'
+                    : 'border-[#ECE0E9] bg-[#FCF8FA] text-[#241426] hover:border-[#6A1B6D]/50'
+                }`}
+              >
+                <span className="text-xs font-bold sm:text-sm">All {selectedHomeGroup}</span>
+                <span
+                  className={`mt-1 text-[11px] ${
+                    !selectedSubCategorySlug ? 'text-[#F5E0A3]' : 'text-[#6B576D]'
+                  }`}
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#F9F3F7]">
-                    <ResilientImage
-                      src={catImage}
-                      alt={cat.name}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  </div>
-                  <div className="px-2 py-2 text-center">
-                    <p className="truncate text-[11px] font-semibold text-[#241426] sm:text-xs">
-                      {cat.name}
-                    </p>
-                  </div>
-                </a>
-              );
-            })}
+                  {
+                    products.filter(
+                      (p) =>
+                        p.status !== 'Hidden' &&
+                        p.group.trim().toLowerCase() === selectedHomeGroup.trim().toLowerCase()
+                    ).length
+                  }{' '}
+                  items
+                </span>
+              </button>
+
+              {subCategoriesForSelectedGroup.map((cat) => {
+                const catImage =
+                  cat.image ||
+                  products.find(
+                    (p) =>
+                      (p.categoryId === cat.id || slugify(p.categoryName) === cat.slug) &&
+                      p.images?.[0]
+                  )?.images[0] ||
+                  siteContent.finishedCategoryImage;
+                const isActiveSub = selectedSubCategorySlug === cat.slug;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedSubCategorySlug(cat.slug)}
+                    className={`group flex flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
+                      isActiveSub
+                        ? 'border-[#6A1B6D] bg-[#F7E4EF]/60 shadow-xs'
+                        : 'border-[#ECE0E9] bg-white hover:border-[#6A1B6D]/40'
+                    }`}
+                  >
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#F9F3F7]">
+                      <ResilientImage
+                        src={catImage}
+                        alt={cat.name}
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <div className="px-2.5 py-2 text-center">
+                      <p
+                        className={`truncate text-xs font-semibold ${
+                          isActiveSub ? 'text-[#6A1B6D]' : 'text-[#241426]'
+                        }`}
+                      >
+                        {cat.name}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
@@ -257,29 +347,45 @@ export function HomePage() {
       <section className="border-y border-[#EBDCE6] bg-white py-8 sm:py-12">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <h2 className="font-display text-2xl font-bold text-[#241426] sm:text-3xl">
-              Our Products
-            </h2>
+            <div>
+              <h2 className="font-display text-2xl font-bold text-[#241426] sm:text-3xl">
+                {selectedSubCategorySlug
+                  ? subCategoriesForSelectedGroup.find((c) => c.slug === selectedSubCategorySlug)
+                      ?.name || 'Products'
+                  : selectedHomeGroup || 'Our Products'}
+              </h2>
+              {selectedHomeGroup && (
+                <p className="mt-0.5 text-xs text-[#6B576D]">
+                  Showing {homeProducts.length} product{homeProducts.length === 1 ? '' : 's'} in{' '}
+                  {selectedHomeGroup}
+                  {selectedSubCategorySlug
+                    ? ` · ${
+                        subCategoriesForSelectedGroup.find(
+                          (c) => c.slug === selectedSubCategorySlug
+                        )?.name || selectedSubCategorySlug
+                      }`
+                    : ''}
+                </p>
+              )}
+            </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['All', ...categoryGroups.map((g) => g.name)].map((grp) => (
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedHomeGroup && (
                 <button
-                  key={grp}
                   type="button"
-                  onClick={() => setSelectedHomeGroup(grp)}
-                  className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    selectedHomeGroup === grp
-                      ? 'bg-[#6A1B6D] text-white'
-                      : 'bg-[#FCF8FA] text-[#4B394D] hover:bg-[#F7E4EF]'
-                  }`}
+                  onClick={() => {
+                    setSelectedHomeGroup('');
+                    setSelectedSubCategorySlug('');
+                  }}
+                  className="min-h-[36px] rounded-lg border border-[#D8C6D6] bg-white px-3 text-xs font-semibold text-[#4B394D] hover:border-[#6A1B6D] hover:text-[#6A1B6D]"
                 >
-                  {grp}
+                  Reset Filter
                 </button>
-              ))}
+              )}
               <button
                 type="button"
                 onClick={() => navigate('/shop')}
-                className="ml-1 inline-flex items-center gap-1 text-xs font-semibold text-[#6A1B6D] hover:underline whitespace-nowrap sm:text-sm"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#6A1B6D] hover:underline whitespace-nowrap sm:text-sm"
               >
                 <span>View All ({visibleProductCount})</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -287,11 +393,26 @@ export function HomePage() {
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-2 items-stretch gap-3 sm:mt-7 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-            {homeProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          {homeProducts.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-8 text-center">
+              <p className="text-sm font-semibold text-[#241426]">
+                No products in this category yet.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedSubCategorySlug('')}
+                className="mt-3 rounded-lg bg-[#6A1B6D] px-4 py-2 text-xs font-semibold text-white"
+              >
+                Show All {selectedHomeGroup || 'Products'}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-5 grid grid-cols-2 items-stretch gap-3 sm:mt-7 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+              {homeProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

@@ -20,7 +20,7 @@ export interface PasswordResetRecord {
   email: string;
   codeHash: string;
   expiresAt: number;
-  role: 'customer' | 'admin';
+  role: 'customer' | 'admin' | 'customer-otp';
 }
 
 export interface StoreDatabase {

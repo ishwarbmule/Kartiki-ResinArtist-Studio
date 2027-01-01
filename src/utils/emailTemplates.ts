@@ -649,3 +649,29 @@ export function buildRestockAlertEmail(productName: string, productSlug: string)
   const text = `${productName} is back in stock at Kartiki ResinArt Studio! Order on our website or message +919226615459 on WhatsApp.`;
   return { subject, html, text };
 }
+
+export function buildOtpLoginEmail(otpCode: string, recipientName?: string, purpose: 'login' | 'order' = 'login') {
+  const safeName = escapeHtml(recipientName?.trim() || 'there');
+  const subject =
+    purpose === 'order'
+      ? `Your Order Verification OTP: ${otpCode} — Kartiki ResinArt Studio`
+      : `Your Sign-In OTP: ${otpCode} — Kartiki ResinArt Studio`;
+  const intro =
+    purpose === 'order'
+      ? 'Use the 6-digit verification code below to verify your email and place your order with Kartiki ResinArt Studio. Your customer account will be linked automatically—no password needed!'
+      : 'Use the 6-digit verification code below to sign in to your Kartiki ResinArt Studio account. No password required!';
+  const html = wrapEmailLayout(
+    purpose === 'order' ? 'Verify Your Email to Place Order' : 'Your One-Time Sign-In Code',
+    `Your 6-digit OTP is ${otpCode} (valid for 10 minutes)`,
+    `<p style="margin:0 0 12px;">Namaste <strong>${safeName}</strong>,</p>
+    <p style="margin:0 0 16px;">${escapeHtml(intro)}</p>
+    <div style="margin:22px 0;padding:18px;text-align:center;background-color:#FCF8FA;border:2px dashed #C59B38;border-radius:12px;">
+      <span style="font-family:monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:#4A154B;">${escapeHtml(otpCode)}</span>
+      <p style="margin:8px 0 0;font-size:12px;color:#6B576D;">Expires in 10 minutes · Do not share this code with anyone</p>
+    </div>
+    <p style="margin:0;font-size:12px;color:#6B576D;">If you did not request this code, you can safely ignore this email.</p>`
+  );
+  const text = `Namaste ${recipientName?.trim() || 'there'},\n\nYour Kartiki ResinArt Studio verification OTP is: ${otpCode}\nThis code expires in 10 minutes. Do not share it with anyone.`;
+  return { subject, html, text };
+}
+

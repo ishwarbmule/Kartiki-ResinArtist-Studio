@@ -24,7 +24,7 @@ function AppRouter() {
   const { currentPath, toast, products, siteContent } = useStore();
   const [pathname, search] = currentPath.split('?');
   const params = new URLSearchParams(search || '');
-  const isAdminRoute = pathname.startsWith('/admin');
+  const isAdminRoute = pathname === '/k-admin' || pathname.startsWith('/k-admin/');
 
   useEffect(() => {
     const brand = siteContent.brandName || 'Kartiki ResinArt Studio';

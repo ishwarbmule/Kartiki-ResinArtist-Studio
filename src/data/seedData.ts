@@ -179,6 +179,11 @@ export const initialProducts: Product[] = [
     subCategory: 'Wall Art & Frames',
     price: 2499,
     compareAtPrice: 2999,
+    variants: [
+      { id: 'varmala-8in', label: '8 inch Round', optionType: 'Size', price: 1899, compareAtPrice: 2299, dimensions: '20 cm diameter x 3 cm', weight: '620 g', inStock: true },
+      { id: 'varmala-10in', label: '10 inch Round', optionType: 'Size', price: 2499, compareAtPrice: 2999, dimensions: '25 cm diameter x 3.2 cm', weight: '920 g', inStock: true },
+      { id: 'varmala-12in', label: '12 inch Round', optionType: 'Size', price: 3299, compareAtPrice: 3899, dimensions: '30 cm diameter x 3.5 cm', weight: '1,280 g', inStock: true },
+    ],
     description:
       'Turn your most cherished wedding varmala roses, baby’s breath, and anniversary blooms into an heirloom circular resin keepsake. Poured across five crystal-clear deep-cast layers with delicate champagne gold leaf accents.',
     highlights: [
@@ -261,6 +266,11 @@ export const initialProducts: Product[] = [
     subCategory: 'Epoxy Resin (Liquid)',
     price: 1299,
     compareAtPrice: 1599,
+    variants: [
+      { id: 'resin-kit-500g', label: '500 g Starter', optionType: 'Weight', price: 899, compareAtPrice: 1099, weight: '500 grams', inStock: true },
+      { id: 'resin-kit-1kg', label: '1 kg Studio', optionType: 'Weight', price: 1299, compareAtPrice: 1599, weight: '1 kg', inStock: true },
+      { id: 'resin-kit-3kg', label: '3 kg Pro Bulk', optionType: 'Weight', price: 2899, compareAtPrice: 3499, weight: '3 kg', inStock: true },
+    ],
     description:
       'Everything a beginner or studio artist needs to pour crystal-clear coasters and jewellery at home. Formulated with low-odor, self-degassing 2:1 epoxy resin & hardener, paired with royal plum mica pigment, gold foil flakes, dried flowers, and 3 reusable silicone molds.',
     highlights: [
@@ -521,99 +531,7 @@ export const initialProducts: Product[] = [
   },
 ];
 
-export const initialOrders: Order[] = [
-  {
-    id: 'ord-1001',
-    orderNumber: 'KRA-0001',
-    createdAt: '2026-12-15T11:20:00.000Z',
-    customerName: 'Ananya Deshmukh',
-    customerPhone: '9823014512',
-    customerEmail: 'ananya.d@example.com',
-    items: [
-      {
-        productId: 'prod-varmala-frame',
-        name: 'Preserved Rose Wedding Garland Frame',
-        price: 2499,
-        quantity: 1,
-        customNote: 'Initials A & R, Dec 2026',
-      },
-    ],
-    totalAmount: 2499,
-    status: 'Paid',
-    deviceType: 'Mobile',
-    whatsappMessage:
-      'Hi Kartiki ResinArt Studio! I would like to order 1x Preserved Rose Wedding Garland Frame (₹2,499). Initials A & R.',
-    internalNotes: 'Varmala flowers received at Pune studio. Drying in silica box.',
-  },
-  {
-    id: 'ord-1002',
-    orderNumber: 'KRA-0002',
-    createdAt: '2026-12-15T16:40:00.000Z',
-    customerName: 'Rutuja Kulkarni',
-    customerPhone: '9765432109',
-    items: [
-      {
-        productId: 'prod-jhumka-set',
-        name: 'Botanical Wildflower Resin Jhumka Set',
-        price: 449,
-        quantity: 2,
-      },
-      {
-        productId: 'prod-floral-pendant',
-        name: 'Botanical Initial Resin Pendant Necklace',
-        price: 249,
-        quantity: 1,
-        customNote: 'Letter R',
-      },
-    ],
-    totalAmount: 1147,
-    status: 'Confirmed',
-    deviceType: 'Mobile',
-    whatsappMessage:
-      'Hi Kartiki ResinArt Studio! 2x Botanical Wildflower Resin Jhumka Set + 1x Initial Pendant (₹1,147).',
-    internalNotes: 'Gift wrap requested for bridesmaid hamper. UPI link sent.',
-  },
-  {
-    id: 'ord-1003',
-    orderNumber: 'KRA-0003',
-    createdAt: '2026-12-16T09:10:00.000Z',
-    customerName: 'Siddharth Joshi',
-    customerPhone: '9922114455',
-    items: [
-      {
-        productId: 'prod-raw-starter-kit',
-        name: 'Crystal Epoxy Resin & Pigment Starter Kit',
-        price: 1299,
-        quantity: 1,
-      },
-    ],
-    totalAmount: 1299,
-    status: 'Shipped',
-    deviceType: 'Desktop',
-    whatsappMessage: 'Hi Kartiki ResinArt Studio! 1x Crystal Epoxy Resin Starter Kit (₹1,299).',
-    internalNotes: 'Dispatched via DTDC Pune-Mumbai express.',
-  },
-  {
-    id: 'ord-1004',
-    orderNumber: 'KRA-0004',
-    createdAt: '2026-12-16T12:05:00.000Z',
-    customerName: 'Prachi Patil',
-    customerPhone: '9850123456',
-    items: [
-      {
-        productId: 'prod-geode-tray-set',
-        name: 'Royal Plum & Gold Geode Serving Tray Set',
-        price: 1899,
-        quantity: 1,
-      },
-    ],
-    totalAmount: 1899,
-    status: 'New',
-    deviceType: 'Mobile',
-    whatsappMessage: 'Hi Kartiki ResinArt Studio! 1x Royal Plum & Gold Geode Serving Tray Set (₹1,899).',
-    internalNotes: 'Awaiting WhatsApp reply on shipping pincode.',
-  },
-];
+export const initialOrders: Order[] = [];
 
 export const initialSiteContent: SiteContent = {
   brandName: 'Kartiki ResinArt Studio',
@@ -805,74 +723,8 @@ Any disputes arising from purchases or website use shall be subject to the exclu
   ],
 };
 
-export const initialCustomers: Customer[] = [
-  {
-    id: 'cust-101',
-    name: 'Ananya Deshmukh',
-    email: 'ananya.d@example.com',
-    phone: '9823014512',
-    address: 'Flat 402, Baner Pashan Link Road',
-    city: 'Pune',
-    pincode: '411045',
-    status: 'Active',
-    notes: 'Wedding varmala preservation client — prefers blush gold leaf.',
-    createdAt: '2026-12-10T10:00:00.000Z',
-    lastOrderAt: '2026-12-15T11:20:00.000Z',
-  },
-  {
-    id: 'cust-102',
-    name: 'Rutuja Kulkarni',
-    email: 'rutuja.k@example.com',
-    phone: '9765432109',
-    address: '18 Karve Nagar, Lane 3',
-    city: 'Pune',
-    pincode: '411052',
-    status: 'Active',
-    notes: 'Bridesmaid jewellery hamper repeat customer.',
-    createdAt: '2026-12-12T14:30:00.000Z',
-    lastOrderAt: '2026-12-15T16:40:00.000Z',
-  },
-  {
-    id: 'cust-103',
-    name: 'Siddharth Joshi',
-    email: 'siddharth.j@example.com',
-    phone: '9922114455',
-    address: 'B-12 Shivaji Park, Dadar West',
-    city: 'Mumbai',
-    pincode: '400028',
-    status: 'Active',
-    notes: 'Orders epoxy raw material starter kits for workshops.',
-    createdAt: '2026-12-14T09:15:00.000Z',
-    lastOrderAt: '2026-12-16T09:10:00.000Z',
-  },
-];
+export const initialCustomers: Customer[] = [];
 
-export const initialMessages: ContactMessage[] = [
-  {
-    id: 'msg-1',
-    name: 'Neha Sharma',
-    phone: '9811223344',
-    email: 'neha.s@example.com',
-    message: 'Hi Kartiki! Interested in 25 customized floral keychains for my sister’s mehendi favors.',
-    createdAt: '2026-12-15T14:20:00.000Z',
-    read: false,
-  },
-];
+export const initialMessages: ContactMessage[] = [];
 
-export const initialActivityLog: ActivityLog[] = [
-  {
-    id: 'act-1',
-    action: 'Updated pricing on Botanical Wildflower Resin Jhumka Set (₹449)',
-    timestamp: '2026-12-16T08:15:00.000Z',
-  },
-  {
-    id: 'act-2',
-    action: 'Marked order KRA-0003 as Shipped via DTDC Express',
-    timestamp: '2026-12-16T09:30:00.000Z',
-  },
-  {
-    id: 'act-3',
-    action: 'Published Crystal Epoxy Resin & Pigment Starter Kit',
-    timestamp: '2026-12-15T18:00:00.000Z',
-  },
-];
+export const initialActivityLog: ActivityLog[] = [];

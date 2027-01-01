@@ -20,17 +20,20 @@ import {
   formatINR,
 } from '../utils/commerce';
 import { downloadOrderPdf } from '../utils/orderPdf';
-import type { Order, OrderItem } from '../types/store';
+import type { OrderItem, PlacedOrderResponse } from '../types/store';
 
 export function CartPage() {
   const {
     bag,
+    products,
     updateBagQty,
     removeFromBag,
     clearBag,
     placeWebsiteOrder,
     siteContent,
     customer,
+    customerToken,
+    setCustomerSession,
     navigate,
     showToast,
   } = useStore();
@@ -44,9 +47,24 @@ export function CartPage() {
   const [orderNote, setOrderNote] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+  const [placedOrder, setPlacedOrder] = useState<PlacedOrderResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Mandatory passwordless Email OTP verification for guests
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpMessage, setOtpMessage] = useState('');
+
+  const productImages = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of products) {
+      if (p.images?.[0]) map[p.id] = p.images[0];
+    }
+    return map;
+  }, [products]);
 
   useEffect(() => {
     if (customer) {
@@ -56,10 +74,97 @@ export function CartPage() {
       setAddress((prev) => prev || customer.address || '');
       setCity((prev) => prev || customer.city || '');
       setPincode((prev) => prev || customer.pincode || '');
+      setOtpSent(false);
+      setOtpMessage('');
     }
   }, [customer]);
 
   const { itemCount, subtotal } = useMemo(() => calculateOrderTotals(bag), [bag]);
+
+  const handleSendCheckoutOtp = async () => {
+    setFormError('');
+    setOtpMessage('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFormError('Please enter a valid email address first to receive your 6-digit OTP.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await fetch('/api/customer/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'email',
+          email: cleanEmail,
+          name: name.trim(),
+          purpose: 'order',
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setFormError(data.error || 'Could not send OTP right now. Please try again.');
+        return;
+      }
+      setOtpSent(true);
+      setOtpMessage(data.message || `6-digit OTP sent to ${cleanEmail}.`);
+      showToast('OTP sent to your email');
+    } catch {
+      setFormError('Network error sending OTP.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyCheckoutOtp = async () => {
+    setFormError('');
+    setOtpMessage('');
+    const cleanEmail = email.trim().toLowerCase();
+    const digits = otpCode.replace(/\D/g, '');
+    if (digits.length !== 6) {
+      setFormError('Please enter the 6-digit OTP code from your email.');
+      return;
+    }
+    setOtpVerifying(true);
+    try {
+      const res = await fetch('/api/customer/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'email',
+          email: cleanEmail,
+          code: digits,
+          name: name.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+          city: city.trim(),
+          pincode: pincode.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        customer?: any;
+        isNewAccount?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.token) {
+        setFormError(data.error || 'Invalid or expired OTP code.');
+        return;
+      }
+      setCustomerSession(data.token, data.customer);
+      setOtpSent(false);
+      setOtpCode('');
+      showToast(
+        data.isNewAccount
+          ? 'Account created & verified! Placing your order...'
+          : 'Email verified! You can now place your order.'
+      );
+    } catch {
+      setFormError('Network error verifying OTP.');
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,12 +187,19 @@ export function CartPage() {
       setFormError('Please enter a valid 10-digit WhatsApp / mobile number.');
       return;
     }
-    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFormError('Please enter a valid email address or leave it blank.');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFormError('Please enter a valid email address so we can send your OTP & order receipt PDF.');
       return;
     }
     if (address.trim().length < 5) {
       setFormError('Please enter your delivery address.');
+      return;
+    }
+    if (!customerToken) {
+      setFormError('Please verify your email with the 6-digit OTP below to auto-create your account and place your order.');
+      if (!otpSent) {
+        await handleSendCheckoutOtp();
+      }
       return;
     }
 
@@ -96,6 +208,8 @@ export function CartPage() {
       const items: OrderItem[] = bag.map((item) => ({
         productId: item.productId,
         name: item.name,
+        variantId: item.variantId,
+        variantLabel: item.variantLabel,
         price: item.price,
         quantity: item.quantity,
         image: item.image,
@@ -148,6 +262,7 @@ export function CartPage() {
           siteContent,
           upiId: siteContent.upiId,
           upiPayeeName: siteContent.upiPayeeName,
+          productImages,
         });
         showToast('Order PDF downloaded');
       } catch {
@@ -179,6 +294,20 @@ export function CartPage() {
               <strong className="text-[#241426]">confirm your order via WhatsApp</strong> using the
               green button below.
             </p>
+
+            {placedOrder.customerEmail && placedOrder.receiptEmailStatus === 'sent' && (
+              <p className="mx-auto mt-3 max-w-md rounded-lg border border-[#1FA855]/25 bg-[#F2FBF5] px-3.5 py-2 text-xs font-medium text-[#177A3E]">
+                Order confirmation &amp; receipt PDF sent to{' '}
+                <strong className="font-semibold">{placedOrder.customerEmail}</strong> (check
+                Spam/Promotions if not visible).
+              </p>
+            )}
+            {placedOrder.customerEmail && placedOrder.receiptEmailStatus === 'failed' && (
+              <p className="mx-auto mt-3 max-w-md rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
+                Your order is saved, but we couldn&apos;t email the receipt right now. Please tap{' '}
+                <strong>Confirm Order via WhatsApp</strong> or download your Order PDF below.
+              </p>
+            )}
 
             {/* Primary WhatsApp Confirm CTA */}
             <div className="mx-auto mt-6 max-w-md rounded-xl border border-[#1FA855]/25 bg-[#F2FBF5] p-4 sm:p-5">
@@ -214,7 +343,13 @@ export function CartPage() {
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-[#241426]">
-                      {item.name} &times; {item.quantity}
+                      {item.name}
+                      {item.variantLabel ? (
+                        <span className="ml-1.5 text-xs font-medium text-[#6A1B6D]">
+                          ({item.variantLabel})
+                        </span>
+                      ) : null}{' '}
+                      &times; {item.quantity}
                     </p>
                     {item.customNote && (
                       <p className="text-xs text-[#6A1B6D]">Note: {item.customNote}</p>
@@ -344,8 +479,10 @@ export function CartPage() {
           {/* Left: Bag Items */}
           <section className="space-y-3 lg:col-span-7">
             <div className="rounded-2xl border border-[#EBDCE6] bg-white divide-y divide-[#EFE3EB]">
-              {bag.map((item) => (
-                <div key={item.productId} className="flex gap-3.5 p-4 sm:gap-4 sm:p-5">
+              {bag.map((item) => {
+                const bagKey = `${item.productId}::${item.variantId || 'default'}`;
+                return (
+                <div key={bagKey} className="flex gap-3.5 p-4 sm:gap-4 sm:p-5">
                   <button
                     type="button"
                     onClick={() => navigate(`/product/${item.slug}`)}
@@ -368,6 +505,11 @@ export function CartPage() {
                         >
                           {item.name}
                         </button>
+                        {item.variantLabel && (
+                          <p className="mt-0.5 text-xs font-semibold text-[#6A1B6D]">
+                            Option: {item.variantLabel}
+                          </p>
+                        )}
                         <p className="mt-0.5 font-mono text-xs text-[#6B576D]">
                           {formatINR(item.price)} each
                         </p>
@@ -377,7 +519,7 @@ export function CartPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeFromBag(item.productId)}
+                        onClick={() => removeFromBag(bagKey)}
                         aria-label={`Remove ${item.name}`}
                         className="rounded-lg p-1.5 text-[#7A647C] hover:bg-red-50 hover:text-red-700"
                       >
@@ -389,7 +531,7 @@ export function CartPage() {
                       <div className="inline-flex items-center rounded-lg border border-[#E0D2DE] bg-[#FCF8FA]">
                         <button
                           type="button"
-                          onClick={() => updateBagQty(item.productId, item.quantity - 1)}
+                          onClick={() => updateBagQty(bagKey, item.quantity - 1)}
                           aria-label={`Decrease quantity of ${item.name}`}
                           className="flex h-8 w-8 items-center justify-center text-[#4A154B] hover:bg-[#F7E4EF] rounded-l-lg"
                         >
@@ -400,7 +542,7 @@ export function CartPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateBagQty(item.productId, item.quantity + 1)}
+                          onClick={() => updateBagQty(bagKey, item.quantity + 1)}
                           aria-label={`Increase quantity of ${item.name}`}
                           className="flex h-8 w-8 items-center justify-center text-[#4A154B] hover:bg-[#F7E4EF] rounded-r-lg"
                         >
@@ -413,7 +555,8 @@ export function CartPage() {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -466,11 +609,12 @@ export function CartPage() {
                   </div>
                   <div>
                     <label htmlFor="cart-email" className="block text-xs font-semibold text-[#241426]">
-                      Email (for receipt)
+                      Email (for receipt &amp; PDF) *
                     </label>
                     <input
                       id="cart-email"
                       type="email"
+                      required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
@@ -559,13 +703,86 @@ export function CartPage() {
                 </div>
               </div>
 
+              {/* Passwordless Email OTP Account Verification */}
+              <div className="rounded-xl border border-[#EBDCE6] bg-[#FCF8FA] p-3.5 space-y-2.5">
+                {customerToken && customer ? (
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#177A3E]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>
+                      Account verified as <strong>{customer.email}</strong> (no password needed).
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-xs font-bold text-[#4A154B]">
+                      Quick Account Verification (No Password Needed)
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-[#6B576D]">
+                      Verify your email with a 6-digit OTP to auto-create your customer account and
+                      track all orders.
+                    </p>
+                    {otpMessage && (
+                      <p className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+                        {otpMessage}
+                      </p>
+                    )}
+                    {!otpSent ? (
+                      <button
+                        type="button"
+                        onClick={handleSendCheckoutOtp}
+                        disabled={otpSending}
+                        className="w-full min-h-[40px] rounded-lg border border-[#6A1B6D] bg-white px-4 text-xs font-bold text-[#6A1B6D] hover:bg-[#F7E4EF] disabled:opacity-60"
+                      >
+                        {otpSending ? 'Sending OTP...' : 'Send 6-Digit Email OTP'}
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpCode}
+                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            placeholder="Enter 6-digit OTP"
+                            className="h-10 flex-1 rounded-lg border border-[#D8C6D6] bg-white px-3 font-mono text-sm tracking-widest focus:border-[#6A1B6D] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleVerifyCheckoutOtp}
+                            disabled={otpVerifying}
+                            className="h-10 rounded-lg bg-[#1FA855] px-4 text-xs font-bold text-white hover:bg-[#198E47] disabled:opacity-60"
+                          >
+                            {otpVerifying ? 'Checking...' : 'Verify'}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSendCheckoutOtp}
+                          disabled={otpSending}
+                          className="text-[11px] font-semibold text-[#6A1B6D] hover:underline"
+                        >
+                          {otpSending ? 'Resending...' : 'Resend OTP code'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={submitting}
-                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-bold text-white transition-colors hover:bg-[#561359] disabled:opacity-60"
+                disabled={submitting || !customerToken}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#6A1B6D] px-5 text-sm font-bold text-white transition-colors hover:bg-[#561359] disabled:opacity-55"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>{submitting ? 'Placing Order...' : `Place Order · ${formatINR(subtotal)}`}</span>
+                <span>
+                  {submitting
+                    ? 'Placing Order...'
+                    : customerToken
+                      ? `Place Order · ${formatINR(subtotal)}`
+                      : 'Verify OTP Above to Place Order'}
+                </span>
               </button>
 
               <p className="flex items-start gap-2 text-[11px] leading-relaxed text-[#6B576D]">

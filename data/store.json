@@ -78,7 +78,39 @@
       "featured": true,
       "customizable": true,
       "dispatchNote": "Made to order · Ships in 7–10 days after floral receipt",
-      "createdAt": "2026-12-11T10:30:00.000Z"
+      "createdAt": "2026-12-11T10:30:00.000Z",
+      "variants": [
+        {
+          "id": "var-vf-8",
+          "optionType": "Size",
+          "label": "8 inch Round",
+          "price": 1899,
+          "compareAtPrice": 2299,
+          "dimensions": "8 inch dia x 1.2 in",
+          "weight": "650 g",
+          "inStock": true
+        },
+        {
+          "id": "var-vf-10",
+          "optionType": "Size",
+          "label": "10 inch Round",
+          "price": 2499,
+          "compareAtPrice": 2999,
+          "dimensions": "10 inch dia x 1.2 in",
+          "weight": "950 g",
+          "inStock": true
+        },
+        {
+          "id": "var-vf-12",
+          "optionType": "Size",
+          "label": "12 inch Round",
+          "price": 3299,
+          "compareAtPrice": 3899,
+          "dimensions": "12 inch dia x 1.5 in",
+          "weight": "1.3 kg",
+          "inStock": true
+        }
+      ]
     },
     {
       "id": "prod-geode-tray-set",
@@ -157,7 +189,39 @@
       "featured": true,
       "customizable": false,
       "dispatchNote": "In stock · Dispatches within 24 hours across India",
-      "createdAt": "2026-12-13T11:00:00.000Z"
+      "createdAt": "2026-12-13T11:00:00.000Z",
+      "variants": [
+        {
+          "id": "var-rk-500g",
+          "optionType": "Weight",
+          "label": "500 g Starter",
+          "price": 899,
+          "compareAtPrice": 1099,
+          "weight": "500 g pack",
+          "dimensions": "Compact Studio Box",
+          "inStock": true
+        },
+        {
+          "id": "var-rk-1kg",
+          "optionType": "Weight",
+          "label": "1 kg Studio",
+          "price": 1299,
+          "compareAtPrice": 1599,
+          "weight": "1 kg pack",
+          "dimensions": "Standard Studio Kit",
+          "inStock": true
+        },
+        {
+          "id": "var-rk-3kg",
+          "optionType": "Weight",
+          "label": "3 kg Pro Bulk",
+          "price": 2899,
+          "compareAtPrice": 3499,
+          "weight": "3 kg bulk pack",
+          "dimensions": "Artist Bulk Pack",
+          "inStock": true
+        }
+      ]
     },
     {
       "id": "prod-botanical-coaster-quartet",
@@ -473,118 +537,7 @@
       "image": "/src/assets/images/hero_resin_studio_1797414691597.jpg"
     }
   ],
-  "orders": [
-    {
-      "id": "ord-1797415218501",
-      "orderNumber": "KRA-0005",
-      "createdAt": "2026-12-16T10:00:18.501Z",
-      "customerName": "WhatsApp Customer",
-      "customerPhone": "",
-      "customerEmail": "",
-      "items": [
-        {
-          "productId": "prod-jhumka-set",
-          "name": "Botanical Wildflower Resin Jhumka Set",
-          "price": 449,
-          "quantity": 1
-        }
-      ],
-      "totalAmount": 449,
-      "status": "New",
-      "deviceType": "Desktop",
-      "whatsappMessage": "Hi Kartiki ResinArt Studio!\n\nI'd like to place an order from your website:\n\nOrder Details:\n━━━━━━━━━━━━━━━━━━━━\n• 1x Botanical Wildflower Resin Jhumka Set – ₹449\n━━━━━━━━━━━━━━━━━━━━\n\nTotal: ₹449\nShipping: To be confirmed (₹50–₹150 approx.)\n\nPlease share UPI / bank payment details and delivery timeline.\n\nThank you!",
-      "internalNotes": ""
-    },
-    {
-      "id": "ord-1001",
-      "orderNumber": "KRA-0001",
-      "createdAt": "2026-12-15T11:20:00.000Z",
-      "customerName": "Ananya Deshmukh",
-      "customerPhone": "9823014512",
-      "customerEmail": "ananya.d@example.com",
-      "items": [
-        {
-          "productId": "prod-varmala-frame",
-          "name": "Preserved Rose Wedding Garland Frame",
-          "price": 2499,
-          "quantity": 1,
-          "customNote": "Initials A & R, Dec 2026"
-        }
-      ],
-      "totalAmount": 2499,
-      "status": "Paid",
-      "deviceType": "Mobile",
-      "whatsappMessage": "Hi Kartiki ResinArt Studio! I would like to order 1x Preserved Rose Wedding Garland Frame (₹2,499). Initials A & R.",
-      "internalNotes": "Varmala flowers received at Pune studio. Drying in silica box."
-    },
-    {
-      "id": "ord-1002",
-      "orderNumber": "KRA-0002",
-      "createdAt": "2026-12-15T16:40:00.000Z",
-      "customerName": "Rutuja Kulkarni",
-      "customerPhone": "9765432109",
-      "items": [
-        {
-          "productId": "prod-jhumka-set",
-          "name": "Botanical Wildflower Resin Jhumka Set",
-          "price": 449,
-          "quantity": 2
-        },
-        {
-          "productId": "prod-floral-pendant",
-          "name": "Botanical Initial Resin Pendant Necklace",
-          "price": 249,
-          "quantity": 1,
-          "customNote": "Letter R"
-        }
-      ],
-      "totalAmount": 1147,
-      "status": "Confirmed",
-      "deviceType": "Mobile",
-      "whatsappMessage": "Hi Kartiki ResinArt Studio! 2x Botanical Wildflower Resin Jhumka Set + 1x Initial Pendant (₹1,147).",
-      "internalNotes": "Gift wrap requested for bridesmaid hamper. UPI link sent."
-    },
-    {
-      "id": "ord-1003",
-      "orderNumber": "KRA-0003",
-      "createdAt": "2026-12-16T09:10:00.000Z",
-      "customerName": "Siddharth Joshi",
-      "customerPhone": "9922114455",
-      "items": [
-        {
-          "productId": "prod-raw-starter-kit",
-          "name": "Crystal Epoxy Resin & Pigment Starter Kit",
-          "price": 1299,
-          "quantity": 1
-        }
-      ],
-      "totalAmount": 1299,
-      "status": "Shipped",
-      "deviceType": "Desktop",
-      "whatsappMessage": "Hi Kartiki ResinArt Studio! 1x Crystal Epoxy Resin Starter Kit (₹1,299).",
-      "internalNotes": "Dispatched via DTDC Pune-Mumbai express."
-    },
-    {
-      "id": "ord-1004",
-      "orderNumber": "KRA-0004",
-      "createdAt": "2026-12-16T12:05:00.000Z",
-      "customerName": "Prachi Patil",
-      "customerPhone": "9850123456",
-      "items": [
-        {
-          "productId": "prod-geode-tray-set",
-          "name": "Royal Plum & Gold Geode Serving Tray Set",
-          "price": 1899,
-          "quantity": 1
-        }
-      ],
-      "totalAmount": 1899,
-      "status": "New",
-      "deviceType": "Mobile",
-      "whatsappMessage": "Hi Kartiki ResinArt Studio! 1x Royal Plum & Gold Geode Serving Tray Set (₹1,899).",
-      "internalNotes": "Awaiting WhatsApp reply on shipping pincode."
-    }
-  ],
+  "orders": [],
   "siteContent": {
     "brandName": "Kartiki ResinArt Studio",
     "tagline": "Turning Emotions Into Timeless Resin Art",
@@ -719,148 +672,12 @@
       }
     ]
   },
-  "messages": [
-    {
-      "id": "msg-1",
-      "name": "Neha Sharma",
-      "phone": "9811223344",
-      "email": "neha.s@example.com",
-      "message": "Hi Kartiki! Interested in 25 customized floral keychains for my sister’s mehendi favors.",
-      "createdAt": "2026-12-15T14:20:00.000Z",
-      "read": false
-    }
-  ],
+  "messages": [],
   "stockNotifications": [],
-  "activityLog": [
-    {
-      "id": "act-1797514256614-734",
-      "action": "Updated website content, offers & branding",
-      "timestamp": "2026-12-17T13:30:56.614Z"
-    },
-    {
-      "id": "act-1797514256303-895",
-      "action": "Updated website content, offers & branding",
-      "timestamp": "2026-12-17T13:30:56.303Z"
-    },
-    {
-      "id": "act-1797423074702-738",
-      "action": "Created category: Memory Wall Clocks (Luxury Home Clocks)",
-      "timestamp": "2026-12-16T12:11:14.702Z"
-    },
-    {
-      "id": "act-1797423066030-466",
-      "action": "Customer password reset requested by rhea.kulkarni@example.com",
-      "timestamp": "2026-12-16T12:11:06.030Z"
-    },
-    {
-      "id": "act-1797423065717-250",
-      "action": "New customer registered: Rhea Kulkarni (rhea.kulkarni@example.com)",
-      "timestamp": "2026-12-16T12:11:05.717Z"
-    },
-    {
-      "id": "act-1797415218501",
-      "action": "New WhatsApp order intent KRA-0005 (₹449)",
-      "timestamp": "2026-12-16T10:00:18.501Z"
-    },
-    {
-      "id": "act-1",
-      "action": "Updated pricing on Botanical Wildflower Resin Jhumka Set (₹449)",
-      "timestamp": "2026-12-16T08:15:00.000Z"
-    },
-    {
-      "id": "act-2",
-      "action": "Marked order KRA-0003 as Shipped via DTDC Express",
-      "timestamp": "2026-12-16T09:30:00.000Z"
-    },
-    {
-      "id": "act-3",
-      "action": "Published Crystal Epoxy Resin & Pigment Starter Kit",
-      "timestamp": "2026-12-15T18:00:00.000Z"
-    }
-  ],
-  "customers": [
-    {
-      "id": "cust-1797423065648",
-      "name": "Rhea Kulkarni",
-      "email": "rhea.kulkarni@example.com",
-      "phone": "+919822001122",
-      "address": "",
-      "city": "Pune",
-      "pincode": "",
-      "status": "Active",
-      "notes": "",
-      "createdAt": "2026-12-16T12:11:05.648Z",
-      "salt": "0f740ef9682d671c805c525730aa7c81",
-      "passwordHash": "8911da0ad5a0b41723609ec66183bc03976f0efe75a980140bf6e4d8c1668198834f914cb8fddf7e0af98d28023e3cfbd58c8e0df4bbaf691f8e711d9ce5d0e4"
-    },
-    {
-      "id": "cust-101",
-      "name": "Ananya Deshmukh",
-      "email": "ananya.d@example.com",
-      "phone": "9823014512",
-      "address": "Flat 402, Baner Pashan Link Road",
-      "city": "Pune",
-      "pincode": "411045",
-      "status": "Active",
-      "notes": "Wedding varmala preservation client — prefers blush gold leaf.",
-      "createdAt": "2026-12-10T10:00:00.000Z",
-      "lastOrderAt": "2026-12-15T11:20:00.000Z"
-    },
-    {
-      "id": "cust-102",
-      "name": "Rutuja Kulkarni",
-      "email": "rutuja.k@example.com",
-      "phone": "9765432109",
-      "address": "18 Karve Nagar, Lane 3",
-      "city": "Pune",
-      "pincode": "411052",
-      "status": "Active",
-      "notes": "Bridesmaid jewellery hamper repeat customer.",
-      "createdAt": "2026-12-12T14:30:00.000Z",
-      "lastOrderAt": "2026-12-15T16:40:00.000Z"
-    },
-    {
-      "id": "cust-103",
-      "name": "Siddharth Joshi",
-      "email": "siddharth.j@example.com",
-      "phone": "9922114455",
-      "address": "B-12 Shivaji Park, Dadar West",
-      "city": "Mumbai",
-      "pincode": "400028",
-      "status": "Active",
-      "notes": "Orders epoxy raw material starter kits for workshops.",
-      "createdAt": "2026-12-14T09:15:00.000Z",
-      "lastOrderAt": "2026-12-16T09:10:00.000Z"
-    }
-  ],
-  "emailLogs": [
-    {
-      "id": "mail-1797423066030-150",
-      "to": "rhea.kulkarni@example.com",
-      "subject": "Reset Your Password — Kartiki ResinArt Studio",
-      "type": "password-reset",
-      "status": "logged",
-      "previewText": "Hi Rhea Kulkarni,\n\nYour password reset verification code is: 425914\nThis code expires in 15 minutes.\n\nKartiki ResinArt Studio (+919226615459)",
-      "createdAt": "2026-12-16T12:11:06.030Z"
-    },
-    {
-      "id": "mail-1797423065716-914",
-      "to": "rhea.kulkarni@example.com",
-      "subject": "Welcome to Kartiki ResinArt Studio",
-      "type": "welcome",
-      "status": "logged",
-      "previewText": "Namaste Rhea Kulkarni,\n\nWelcome to Kartiki ResinArt Studio! Your customer account (rhea.kulkarni@example.com) is active. Track your orders anytime on our website or message us on W",
-      "createdAt": "2026-12-16T12:11:05.716Z"
-    }
-  ],
-  "passwordResets": [
-    {
-      "email": "rhea.kulkarni@example.com",
-      "codeHash": "f7974ad00df126db77d69f226638bf22cabaf8e063b4c289c8d97740b809447a",
-      "expiresAt": 1797423966030,
-      "role": "customer"
-    }
-  ],
+  "activityLog": [],
+  "customers": [],
+  "emailLogs": [],
+  "passwordResets": [],
   "categoryGroups": [
     {
       "id": "grp-finished",

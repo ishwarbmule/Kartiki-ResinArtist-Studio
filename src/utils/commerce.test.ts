@@ -4,6 +4,7 @@ import {
   buildConfirmedOrderWhatsAppMessage,
   buildCustomerPaymentWhatsAppMessage,
   buildCustomOrderInquiryMessage,
+  buildOrderStatusWhatsAppMessage,
   buildUpiPayUri,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
@@ -11,9 +12,13 @@ import {
   exportOrdersToCsv,
   filterAndSortProducts,
   formatINR,
+  formatResendError,
   generateOrderNumber,
+  getProductPriceRange,
   isValidUpiId,
   resolveCloudinaryFolder,
+  resolveResendSenderConfig,
+  sanitizeProductVariants,
   sanitizeWhatsAppPhone,
   validateContactSubmission,
   validateCustomerRegistration,
@@ -24,9 +29,11 @@ import {
   buildForgotPasswordEmail,
   buildOrderConfirmationEmail,
   buildOrderStatusEmail,
+  buildOtpLoginEmail,
   buildPaymentPdfEmail,
   buildWelcomeEmail,
 } from './emailTemplates';
+import { generateOrderPdfBytes } from './orderPdf';
 import type { Order, Product } from '../types/store';
 
 const sampleProducts: Product[] = [
@@ -389,4 +396,183 @@ test('order confirmation and payment PDF emails match layout and escape HTML saf
   assert.match(payMail.html, /upi:\/\/pay\?/);
   assert.match(payMail.html, /data:image\/png;base64,iVBORw0KGgo=/);
   assert.match(payMail.html, /Courier Rs\. 100 extra/);
+});
+
+test('resolveResendSenderConfig supports env aliases and warns on sandbox/consumer domains', () => {
+  const sandbox = resolveResendSenderConfig({});
+  assert.equal(sandbox.source, 'default-sandbox');
+  assert.equal(sandbox.isSandbox, true);
+  assert.match(sandbox.warning, /sandbox/i);
+
+  const alias = resolveResendSenderConfig({ EMAIL_FROM: 'orders@kartikiresinart.in' });
+  assert.equal(alias.source, 'EMAIL_FROM');
+  assert.equal(alias.from, 'Kartiki ResinArt Studio <orders@kartikiresinart.in>');
+  assert.equal(alias.isSandbox, false);
+  assert.equal(alias.isConsumerDomain, false);
+  assert.equal(alias.warning, '');
+
+  const gmail = resolveResendSenderConfig({
+    RESEND_FROM_EMAIL: 'Kartiki <kartikiresinartist31@gmail.com>',
+  });
+  assert.equal(gmail.source, 'RESEND_FROM_EMAIL');
+  assert.equal(gmail.isConsumerDomain, true);
+  assert.match(gmail.warning, /@gmail\.com/);
+
+  const errMsg = formatResendError(
+    403,
+    JSON.stringify({ message: 'You can only send testing emails to your own email address.' }),
+    sandbox
+  );
+  assert.match(errMsg, /HTTP 403:/);
+  assert.match(errMsg, /verify a custom domain/i);
+});
+
+test('getProductPriceRange returns min-max range for products with variants', () => {
+  const noVariants = getProductPriceRange({ price: 999 });
+  assert.equal(noVariants.hasVariants, false);
+  assert.equal(noVariants.min, 999);
+  assert.equal(noVariants.max, 999);
+  assert.equal(noVariants.label, '₹999');
+
+  const ranged = getProductPriceRange({
+    price: 1299,
+    variants: [
+      { id: 'v1', label: '500 g Starter', optionType: 'Weight', price: 899, inStock: true },
+      { id: 'v2', label: '1 kg Studio', optionType: 'Weight', price: 1299, inStock: true },
+      { id: 'v3', label: '3 kg Pro Bulk', optionType: 'Weight', price: 2899, inStock: true },
+    ],
+  });
+  assert.equal(ranged.hasVariants, true);
+  assert.equal(ranged.min, 899);
+  assert.equal(ranged.max, 2899);
+  assert.equal(ranged.label, '₹899 – ₹2,899');
+
+  const equalPrices = getProductPriceRange({
+    price: 500,
+    variants: [
+      { id: 'v1', label: 'Round', optionType: 'Shape', price: 500, inStock: true },
+      { id: 'v2', label: 'Square', optionType: 'Shape', price: 500, inStock: true },
+    ],
+  });
+  assert.equal(equalPrices.hasVariants, true);
+  assert.equal(equalPrices.label, '₹500');
+});
+
+test('sanitizeProductVariants strips invalid prices, trims labels, and caps count at 20', () => {
+  const raw = [
+    { id: 'ok-1', label: '  8 inch Round  ', optionType: 'Size', price: 1899.456, compareAtPrice: 2499, inStock: true },
+    { label: 'Negative Price', price: -50 },
+    { label: '', price: 100 },
+    { label: 'Lower MRP', price: 500, compareAtPrice: 300 },
+    ...Array.from({ length: 22 }, (_, i) => ({ label: `Opt ${i + 1}`, price: 100 + i })),
+  ];
+  const cleaned = sanitizeProductVariants(raw);
+  assert.equal(cleaned.length, 18);
+  assert.equal(cleaned[0].label, '8 inch Round');
+  assert.equal(cleaned[0].price, 1899.46);
+  assert.equal(cleaned[0].compareAtPrice, 2499);
+  assert.equal(cleaned[1].label, 'Lower MRP');
+  assert.equal(cleaned[1].compareAtPrice, undefined);
+  assert.equal(sanitizeProductVariants('not-an-array').length, 0);
+});
+
+test('buildOrderStatusWhatsAppMessage tailors copy for every order status and includes variants and notes', () => {
+  const baseOrder: Order = {
+    id: 'o-status',
+    orderNumber: 'KRA-0105',
+    createdAt: '2026-12-30T10:00:00Z',
+    customerName: 'Sneha',
+    customerPhone: '9822112233',
+    items: [
+      {
+        productId: 'p1',
+        name: 'Crystal Epoxy Resin',
+        variantId: 'v3',
+        variantLabel: '3 kg Pro Bulk',
+        price: 2899,
+        quantity: 1,
+      },
+    ],
+    totalAmount: 2899,
+    status: 'Confirmed',
+    deviceType: 'Mobile',
+    whatsappMessage: '',
+    internalNotes: '',
+  };
+
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'New' }), /order request \*KRA-0105\*/i);
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'Confirmed' }), /Confirmed/i);
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'Paid' }), /received your payment/i);
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'Shipped' }), /Packed & Shipped/i);
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'Delivered' }), /Care Tip/i);
+  assert.match(buildOrderStatusWhatsAppMessage({ ...baseOrder, status: 'Cancelled' }), /Cancelled/i);
+
+  const withNote = buildOrderStatusWhatsAppMessage(
+    { ...baseOrder, status: 'Shipped' },
+    'Kartiki ResinArt Studio',
+    'DTDC #Z98765432'
+  );
+  assert.match(withNote, /Crystal Epoxy Resin \(3 kg Pro Bulk\)/);
+  assert.match(withNote, /DTDC #Z98765432/);
+  assert.match(withNote, /₹2,899/);
+});
+
+test('buildOtpLoginEmail renders 6-digit OTP safely and distinguishes login vs order verification', () => {
+  const loginMail = buildOtpLoginEmail('482910', '<script>Riya</script>', 'login');
+  assert.match(loginMail.subject, /Sign-In OTP: 482910/);
+  assert.match(loginMail.html, /482910/);
+  assert.match(loginMail.html, /Expires in 10 minutes/i);
+  assert.doesNotMatch(loginMail.html, /<script>/);
+  assert.match(loginMail.html, /&lt;script&gt;/);
+
+  const orderMail = buildOtpLoginEmail('739104', 'Ananya', 'order');
+  assert.match(orderMail.subject, /Order Verification OTP: 739104/);
+  assert.match(orderMail.html, /Verify Your Email to Place Order/);
+  assert.match(orderMail.text, /739104/);
+});
+
+test('generateOrderPdfBytes embeds product thumbnail images and variant labels into valid PDF output', async () => {
+  // Minimal valid 1x1 PNG base64
+  const tinyPngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const order: Order = {
+    id: 'o-pdf',
+    orderNumber: 'KRA-0201',
+    createdAt: '2026-12-30T15:00:00Z',
+    customerName: 'Kavya Patil',
+    customerPhone: '9822998877',
+    customerEmail: 'kavya@example.com',
+    shippingAddress: 'Kothrud, Pune 411038',
+    items: [
+      {
+        productId: 'prod-raw-starter-kit',
+        name: 'Crystal Epoxy Resin Starter Kit',
+        variantId: 'var-3kg',
+        variantLabel: '3 kg Pro Bulk',
+        price: 2899,
+        quantity: 2,
+        customNote: 'Include gloves',
+      },
+    ],
+    totalAmount: 5798,
+    status: 'Confirmed',
+    deviceType: 'Desktop',
+    whatsappMessage: '',
+    internalNotes: '',
+  };
+
+  const pdf = await generateOrderPdfBytes(order, {
+    upiId: 'kartiki@okicici',
+    upiPayeeName: 'Kartiki ResinArt Studio',
+    itemImageDataUrls: {
+      '0': tinyPngDataUrl,
+    },
+  });
+
+  assert.equal(pdf.filename, 'Order-KRA-0201.pdf');
+  assert.ok(pdf.bytes.length > 2000, 'PDF should contain embedded image and QR code bytes');
+  const header = new TextDecoder().decode(pdf.bytes.slice(0, 5));
+  assert.equal(header, '%PDF-');
+  assert.ok(pdf.qrDataUrl.startsWith('data:image/png;base64,'));
+  assert.match(pdf.upiUri, /am=5798\.00/);
 });

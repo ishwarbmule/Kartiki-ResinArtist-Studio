@@ -12,8 +12,8 @@ import {
   IMG_RAW_KIT,
   IMG_WORKSHOP,
 } from '../../data/seedData';
-import type { Category, CategoryGroupItem, Product } from '../../types/store';
-import { validateProductPayload } from '../../utils/commerce';
+import type { Category, CategoryGroupItem, Product, ProductVariant } from '../../types/store';
+import { sanitizeProductVariants, validateProductPayload } from '../../utils/commerce';
 
 interface AdminProductModalProps {
   open: boolean;
@@ -65,6 +65,7 @@ export function AdminProductModal({
   const [finish, setFinish] = useState('');
   const [dispatchNote, setDispatchNote] = useState('');
   const [images, setImages] = useState<string[]>([IMG_HERO, IMG_GALLERY_FINISH, IMG_GALLERY_PACKAGING, IMG_GALLERY_CARE]);
+  const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [newImageUrl, setNewImageUrl] = useState('');
   const [inStock, setInStock] = useState(true);
   const [featured, setFeatured] = useState(false);
@@ -95,6 +96,7 @@ export function AdminProductModal({
       setFinish(product.specs.finish);
       setDispatchNote(product.dispatchNote);
       setImages(product.images.length ? [...product.images] : [IMG_HERO]);
+      setVariants(Array.isArray(product.variants) ? product.variants.map((v) => ({ ...v })) : []);
       setInStock(product.inStock);
       setFeatured(product.featured);
       setCustomizable(product.customizable);
@@ -139,6 +141,7 @@ export function AdminProductModal({
       setFinish('Mirror Gloss');
       setDispatchNote('Handcrafted in Pune · Ships in 3–5 days');
       setImages([IMG_HERO, IMG_GALLERY_FINISH, IMG_GALLERY_PACKAGING, IMG_GALLERY_CARE]);
+      setVariants([]);
       setInStock(true);
       setFeatured(false);
       setCustomizable(true);
@@ -314,6 +317,7 @@ export function AdminProductModal({
         finish: finish.trim() || 'Mirror Gloss',
       },
       images,
+      variants: sanitizeProductVariants(variants),
       inStock,
       status: inStock ? 'Active' : 'Out of Stock',
       featured,
@@ -516,6 +520,159 @@ export function AdminProductModal({
                 className="mt-1 h-10 w-full rounded-lg border border-[#D8C6D6] px-3 font-mono text-sm"
               />
             </div>
+          </div>
+
+          {/* Weight / Size / Dimension Variants Editor */}
+          <div className="rounded-xl border border-[#ECE0E9] bg-[#FCF8FA] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-[#241426]">
+                  Size / Weight / Dimension Variants ({variants.length})
+                </h3>
+                <p className="text-xs text-[#6B576D]">
+                  Offer multiple weights, sizes, or dimensions under one product with separate
+                  prices.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setVariants((prev) => [
+                    ...prev,
+                    {
+                      id: `var-${Date.now()}-${prev.length + 1}`,
+                      optionType: 'Size',
+                      label: '',
+                      price: Number(price) || 0,
+                      inStock: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-[#6A1B6D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#561359]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Option</span>
+              </button>
+            </div>
+
+            {variants.length > 0 && (
+              <div className="space-y-2.5">
+                {variants.map((variant, idx) => (
+                  <div
+                    key={variant.id}
+                    className="grid gap-2 rounded-lg border border-[#E0D2DE] bg-white p-3 sm:grid-cols-12 sm:items-end"
+                  >
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-semibold uppercase text-[#6B576D]">
+                        Type
+                      </label>
+                      <select
+                        value={variant.optionType || 'Size'}
+                        onChange={(e) =>
+                          setVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, optionType: e.target.value } : v
+                            )
+                          )
+                        }
+                        className="mt-0.5 h-9 w-full rounded border border-[#D8C6D6] bg-white px-2 text-xs"
+                      >
+                        <option value="Size">Size</option>
+                        <option value="Weight">Weight</option>
+                        <option value="Dimension">Dimension</option>
+                        <option value="Pack">Pack</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-semibold uppercase text-[#6B576D]">
+                        Label *
+                      </label>
+                      <input
+                        type="text"
+                        value={variant.label}
+                        onChange={(e) =>
+                          setVariants((prev) =>
+                            prev.map((v, i) => (i === idx ? { ...v, label: e.target.value } : v))
+                          )
+                        }
+                        placeholder="e.g. 1 kg Studio"
+                        className="mt-0.5 h-9 w-full rounded border border-[#D8C6D6] px-2.5 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-semibold uppercase text-[#6B576D]">
+                        Price ₹ *
+                      </label>
+                      <input
+                        type="number"
+                        value={variant.price || ''}
+                        onChange={(e) =>
+                          setVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, price: Number(e.target.value) } : v
+                            )
+                          )
+                        }
+                        placeholder="1299"
+                        className="mt-0.5 h-9 w-full rounded border border-[#D8C6D6] px-2 text-xs tabular-nums"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-semibold uppercase text-[#6B576D]">
+                        MRP ₹
+                      </label>
+                      <input
+                        type="number"
+                        value={variant.compareAtPrice || ''}
+                        onChange={(e) =>
+                          setVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx
+                                ? {
+                                    ...v,
+                                    compareAtPrice: e.target.value
+                                      ? Number(e.target.value)
+                                      : undefined,
+                                  }
+                                : v
+                            )
+                          )
+                        }
+                        placeholder="1599"
+                        className="mt-0.5 h-9 w-full rounded border border-[#D8C6D6] px-2 text-xs tabular-nums"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1 text-[11px] font-medium text-[#241426]">
+                        <input
+                          type="checkbox"
+                          checked={variant.inStock !== false}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((v, i) =>
+                                i === idx ? { ...v, inStock: e.target.checked } : v
+                              )
+                            )
+                          }
+                          className="h-3.5 w-3.5 accent-[#6A1B6D]"
+                        />
+                        In Stock
+                      </label>
+                    </div>
+                    <div className="sm:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setVariants((prev) => prev.filter((_, i) => i !== idx))}
+                        aria-label={`Remove option ${idx + 1}`}
+                        className="rounded p-1.5 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>

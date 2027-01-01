@@ -44,6 +44,18 @@ export interface ProductSpecs {
   cureTime?: string;
 }
 
+export interface ProductVariant {
+  id: string;
+  label: string;
+  optionType?: 'Weight' | 'Size' | 'Dimension' | 'Pack' | string;
+  price: number;
+  compareAtPrice?: number;
+  sku?: string;
+  weight?: string;
+  dimensions?: string;
+  inStock?: boolean;
+}
+
 export interface Product {
   id: string;
   sku: string;
@@ -55,6 +67,7 @@ export interface Product {
   subCategory: string;
   price: number;
   compareAtPrice?: number;
+  variants?: ProductVariant[];
   description: string;
   highlights: string[];
   specs: ProductSpecs;
@@ -69,6 +82,8 @@ export interface Product {
 
 export interface BagItem {
   productId: string;
+  variantId?: string;
+  variantLabel?: string;
   name: string;
   slug: string;
   price: number;
@@ -79,6 +94,8 @@ export interface BagItem {
 
 export interface OrderItem {
   productId: string;
+  variantId?: string;
+  variantLabel?: string;
   name: string;
   price: number;
   quantity: number;
@@ -101,6 +118,11 @@ export interface Order {
   deviceType: 'Mobile' | 'Desktop';
   whatsappMessage: string;
   internalNotes: string;
+}
+
+export interface PlacedOrderResponse extends Order {
+  receiptEmailStatus?: 'sent' | 'failed' | 'logged' | 'missing';
+  receiptEmailError?: string;
 }
 
 export interface Customer {
@@ -173,6 +195,7 @@ export interface EmailLog {
   subject: string;
   type:
     | 'welcome'
+    | 'otp-login'
     | 'password-reset'
     | 'password-changed'
     | 'order-confirmation'

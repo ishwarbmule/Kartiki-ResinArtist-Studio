@@ -22,6 +22,7 @@ interface OrderInvoiceModalProps {
   order: Order | null;
   siteContent: SiteContent;
   adminToken: string | null;
+  productImages?: Record<string, string>;
   onClose: () => void;
   onSent: () => Promise<void> | void;
   onOpenSettings: () => void;
@@ -32,6 +33,7 @@ export function OrderInvoiceModal({
   order,
   siteContent,
   adminToken,
+  productImages = {},
   onClose,
   onSent,
   onOpenSettings,
@@ -103,6 +105,7 @@ export function OrderInvoiceModal({
         siteContent,
         upiId: effectiveUpiId,
         upiPayeeName: effectivePayee,
+        productImages,
       });
       showToast(`Downloaded ${pdf.filename}`);
     } catch {
@@ -119,6 +122,7 @@ export function OrderInvoiceModal({
         siteContent,
         upiId: effectiveUpiId,
         upiPayeeName: effectivePayee,
+        productImages,
       });
       showToast('PDF downloaded! Attach it inside the WhatsApp chat.');
     } catch {
@@ -252,24 +256,46 @@ export function OrderInvoiceModal({
                     Order Summary
                   </p>
                   <ul className="mt-2 divide-y divide-[#F4ECF1] text-xs">
-                    {order.items.map((item, idx) => (
-                      <li
-                        key={`${item.productId}-${idx}`}
-                        className="flex items-center justify-between gap-2 py-2"
-                      >
-                        <div>
-                          <p className="font-semibold text-[#241426]">
-                            {item.name} &times; {item.quantity}
-                          </p>
-                          {item.customNote && (
-                            <p className="text-[11px] text-[#6A1B6D]">Note: {item.customNote}</p>
-                          )}
-                        </div>
-                        <span className="font-mono font-semibold text-[#241426]">
-                          {formatINR(item.price * item.quantity)}
-                        </span>
-                      </li>
-                    ))}
+                    {order.items.map((item, idx) => {
+                      const thumbUrl = item.image || productImages[item.productId] || '';
+                      return (
+                        <li
+                          key={`${item.productId}-${idx}`}
+                          className="flex items-center justify-between gap-3 py-2"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={item.name}
+                                referrerPolicy="no-referrer"
+                                className="h-11 w-11 shrink-0 rounded-lg border border-[#EBDCE6] object-cover"
+                              />
+                            ) : (
+                              <div className="h-11 w-11 shrink-0 rounded-lg border border-[#EBDCE6] bg-[#FCF8FA] flex items-center justify-center text-[9px] font-semibold text-[#8E7A90]">
+                                ART
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#241426] truncate">
+                                {item.name} &times; {item.quantity}
+                              </p>
+                              {item.variantLabel && (
+                                <p className="text-[11px] font-medium text-[#6A1B6D]">
+                                  {item.variantLabel}
+                                </p>
+                              )}
+                              {item.customNote && (
+                                <p className="text-[11px] text-[#6B576D]">Note: {item.customNote}</p>
+                              )}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono font-semibold text-[#241426]">
+                            {formatINR(item.price * item.quantity)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                   <div className="mt-2 flex items-center justify-between border-t border-[#EBDCE6] pt-2 text-sm">
                     <span className="font-semibold text-[#5E4B60]">

@@ -87,7 +87,7 @@ export function Navbar() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => navigate('/admin')}
+              onClick={() => navigate('/k-admin')}
               className="rounded bg-[#241426] px-2.5 py-1 text-[11px] font-semibold text-white"
             >
               Back to Admin

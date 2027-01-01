@@ -4,7 +4,7 @@ import { sanitizeWhatsAppPhone } from '../utils/commerce';
 
 export function FloatingWhatsApp() {
   const { siteContent, currentPath } = useStore();
-  if (currentPath.startsWith('/admin') || currentPath.startsWith('/product/')) return null;
+  if (currentPath.startsWith('/k-admin') || currentPath.startsWith('/product/')) return null;
 
   const waHref = `https://wa.me/${sanitizeWhatsAppPhone(siteContent.whatsappNumber)}?text=${encodeURIComponent(
     `Hi ${siteContent.brandName}! I have a question about your resin art products.`
