@@ -39,7 +39,7 @@
 ---
 
 ## 4. Dedicated Admin Panel & Live Website Editor
-- **Authentication (`/admin`):** Email + password login (`kartiki@kartikiresinart.in` / `ResinArt@2026`) with sliding 30-minute session timeout.
+- **Authentication (`/k-admin`):** Scrypt-hashed email + password login (no hardcoded defaults; configured via `ADMIN_PASSWORD` or one-time locked setup) with sliding 30-minute session timeout.
 - **Dashboard Overview:** Live KPIs (Total Products, WhatsApp Orders, Pending Follow-ups, Estimated Order Value), Recent Orders, and Studio Activity Log.
 - **Product Management:** Add/edit/delete products, 4–5 image gallery uploader (`/api/upload` up to 5MB), reorderable gallery thumbnails, local draft auto-save, stock/featured toggles, and bulk actions (Activate, Hide, Move Category, Delete).
 - **Category Manager:** Add, rename, switch groups, and delete categories.
